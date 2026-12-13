@@ -1,0 +1,1388 @@
+--!strict
+-- Starfall Zoo · Meteoritos en la Luna
+-- Caída, impacto con cráter real en el terreno, destrucción con el Rompeestrellas e incubación del huevo.
+-- El servidor decide todo; el cliente solo dice a qué meteorito dispara.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Rarities = require(Shared:WaitForChild("Rarities"))
+local Config = require(Shared:WaitForChild("Config"))
+local Eco = require(Shared:WaitForChild("Economy"))
+local Economy = require(game:GetService("ServerStorage"):WaitForChild("Modules"):WaitForChild("EconomyService"))
+
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local shootRemote = remotes:WaitForChild("Shoot") :: RemoteEvent
+local captureResult = remotes:WaitForChild("CaptureResult") :: RemoteEvent
+local announce = remotes:WaitForChild("Announce") :: RemoteEvent
+local hatchFx = remotes:WaitForChild("HatchFx") :: RemoteEvent
+local shotFx = remotes:WaitForChild("ShotFx") :: RemoteEvent
+local assets = game:GetService("ServerStorage"):WaitForChild("MeteorAssets")
+
+local terrain = workspace.Terrain
+local meteorFolder = workspace:WaitForChild("Meteors") :: Folder
+local eggFolder = workspace:WaitForChild("Eggs") :: Folder
+local rng = Random.new()
+local lastShot: { [Player]: number } = {}
+local damageBy: { [Model]: { [Player]: number } } = {}
+local restoreFor: { [Model]: () -> () } = {}
+local stormUntil = 0
+
+local ROCK_COLOR = Color3.fromRGB(58, 54, 62)
+local FIRE_COLOR = Color3.fromRGB(255, 140, 50)
+local DUST_COLOR = Color3.fromRGB(175, 172, 180)
+local MOON_ROCK = Color3.fromRGB(135, 135, 142)
+local LASER_COLOR = Color3.fromRGB(90, 230, 255)
+local TOOL_NAME = "Rompeestrellas"
+
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Include
+groundParams.FilterDescendantsInstances = { terrain }
+
+-- ===== Jugadores =====
+local function onPlayerAdded(player: Player)
+	-- Herramientas de prueba solo para el creador del juego o en Studio
+	if RunService:IsStudio() or (game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId) then
+		player:SetAttribute("IsDev", true)
+	end
+
+	-- Equipar el Rompeestrellas al aparecer
+	player.CharacterAdded:Connect(function(character)
+		local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
+		local backpack = player:WaitForChild("Backpack", 5)
+		local tool = backpack and backpack:WaitForChild(TOOL_NAME, 5) :: Tool?
+		if humanoid and tool and tool.Parent == backpack then
+			humanoid:EquipTool(tool)
+		end
+	end)
+end
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, p in Players:GetPlayers() do
+	onPlayerAdded(p)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	lastShot[player] = nil
+	for _, t in damageBy do
+		t[player] = nil
+	end
+end)
+
+-- ===== Utilidades =====
+local function newPart(props: { [string]: any }): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	return p
+end
+
+local function rarityColors(rarity: Rarities.Rarity): ColorSequence
+	if rarity.id == "Cosmic" then
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 80)),
+			ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 220, 60)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(80, 255, 140)),
+			ColorSequenceKeypoint.new(0.75, Color3.fromRGB(80, 160, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 90, 255)),
+		})
+	end
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0, rarity.color),
+		ColorSequenceKeypoint.new(0.6, rarity.color:Lerp(FIRE_COLOR, 0.5)),
+		ColorSequenceKeypoint.new(1, FIRE_COLOR),
+	})
+end
+
+local function sizeFor(rarity: Rarities.Rarity): number
+	return Config.METEOR_BASE_SIZE + rarity.tier * Config.METEOR_SIZE_PER_TIER
+end
+
+local function groundY(x: number, z: number): number
+	local hit = workspace:Raycast(Vector3.new(x, 400, z), Vector3.new(0, -800, 0), groundParams)
+	return if hit then hit.Position.Y else 0
+end
+
+type EmitOptions = {
+	colors: ColorSequence,
+	amount: number,
+	speed: NumberRange,
+	size: NumberSequence,
+	lifetime: NumberRange,
+	drag: number?,
+	light: number?,
+	transparency: NumberSequence?,
+	acceleration: Vector3?,
+	spread: number?,
+}
+
+local function emitAt(position: Vector3, o: EmitOptions)
+	local anchor = newPart({ Transparency = 1, Size = Vector3.one, Position = position })
+	local attachment = Instance.new("Attachment")
+	attachment.Parent = anchor
+	local e = Instance.new("ParticleEmitter")
+	e.Color = o.colors
+	e.Speed = o.speed
+	e.Size = o.size
+	e.Lifetime = o.lifetime
+	e.Drag = o.drag or 0
+	e.LightEmission = o.light or 1
+	e.Transparency = o.transparency or NumberSequence.new(0, 1)
+	e.Acceleration = o.acceleration or Vector3.zero
+	local spread = o.spread or 180
+	e.SpreadAngle = Vector2.new(spread, spread)
+	e.RotSpeed = NumberRange.new(-90, 90)
+	e.Rotation = NumberRange.new(0, 360)
+	e.Enabled = false
+	e.Parent = attachment
+	anchor.Parent = workspace
+	e:Emit(o.amount)
+	Debris:AddItem(anchor, o.lifetime.Max + 0.5)
+end
+
+local function sparks(position: Vector3, colors: ColorSequence, amount: number, speed: number)
+	emitAt(position, {
+		colors = colors,
+		amount = amount,
+		speed = NumberRange.new(speed * 0.5, speed),
+		size = NumberSequence.new(1.2, 0),
+		lifetime = NumberRange.new(0.5, 1.1),
+		drag = 2,
+		acceleration = Vector3.new(0, -20, 0),
+	})
+end
+
+local function dust(position: Vector3, amount: number, size: number)
+	emitAt(position, {
+		colors = ColorSequence.new(DUST_COLOR),
+		amount = amount,
+		speed = NumberRange.new(10, 35),
+		size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, size * 0.3),
+			NumberSequenceKeypoint.new(1, size),
+		}),
+		lifetime = NumberRange.new(1.5, 3),
+		drag = 2.5,
+		light = 0,
+		transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.25),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		acceleration = Vector3.new(0, 3, 0),
+		spread = 80,
+	})
+end
+
+local function expandRing(position: Vector3, color: Color3, fromSize: number, toSize: number, duration: number, material: Enum.Material?)
+	local ring = newPart({
+		Shape = Enum.PartType.Cylinder,
+		Material = material or Enum.Material.Neon,
+		Color = color,
+		Transparency = 0.15,
+		Size = Vector3.new(0.4, fromSize, fromSize),
+		CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90)),
+	})
+	ring.Parent = workspace
+	TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.1, toSize, toSize),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(ring, duration + 0.1)
+end
+
+local function flashSphere(position: Vector3, color: Color3, fromSize: number, toSize: number, duration: number)
+	local ball = newPart({
+		Shape = Enum.PartType.Ball,
+		Material = Enum.Material.Neon,
+		Color = color,
+		Transparency = 0,
+		Size = Vector3.one * fromSize,
+		Position = position,
+	})
+	ball.Parent = workspace
+	TweenService:Create(ball, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.one * toSize,
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(ball, duration + 0.1)
+end
+
+local function pillar(position: Vector3, color: Color3, height: number, width: number, duration: number)
+	local p = newPart({
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Neon,
+		Color = color,
+		Transparency = 0.1,
+		Size = Vector3.new(height, width, width),
+		CFrame = CFrame.new(position + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+	})
+	p.Parent = workspace
+	TweenService:Create(p, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(height, width * 4, width * 4),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(p, duration + 0.1)
+end
+
+local function flingRocks(position: Vector3, count: number, power: number, color: Color3, minSize: number, maxSize: number)
+	for _ = 1, count do
+		local s = rng:NextNumber(minSize, maxSize)
+		local p = Instance.new("Part")
+		p.Size = Vector3.new(s, s * rng:NextNumber(0.6, 1), s * rng:NextNumber(0.6, 1))
+		p.Material = Enum.Material.Slate
+		p.Color = color
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CFrame = CFrame.new(position + Vector3.new(rng:NextNumber(-2, 2), rng:NextNumber(1, 3), rng:NextNumber(-2, 2)))
+			* CFrame.Angles(rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28))
+		p.Parent = workspace
+		local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(0.7, 1.5), rng:NextNumber(-1, 1)).Unit
+		p.AssemblyLinearVelocity = dir * power * rng:NextNumber(0.6, 1.2)
+		p.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-12, 12), rng:NextNumber(-12, 12), rng:NextNumber(-12, 12))
+		Debris:AddItem(p, rng:NextNumber(3.5, 5.5))
+	end
+end
+
+local function laser(from: Vector3, to: Vector3)
+	local len = (to - from).Magnitude
+	if len < 0.1 then
+		return
+	end
+	local beam = newPart({
+		Material = Enum.Material.Neon,
+		Color = LASER_COLOR,
+		Size = Vector3.new(0.4, 0.4, len),
+		CFrame = CFrame.lookAt((from + to) / 2, to),
+	})
+	beam.Parent = workspace
+	TweenService:Create(beam, TweenInfo.new(0.15), { Transparency = 1, Size = Vector3.new(0.05, 0.05, len) }):Play()
+	Debris:AddItem(beam, 0.2)
+end
+
+-- ===== Cráter real en el terreno =====
+-- Guarda el terreno original y devuelve una función para restaurarlo.
+-- Saca a los jugadores que quedaron enterrados (o dentro de la roca) y los pone sobre el suelo
+local function unstickPlayers(center: Vector3, radius: number)
+	local Players = game:GetService("Players")
+	for _, plr in Players:GetPlayers() do
+		local char = plr.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not hrp then
+			continue
+		end
+		local flat = Vector3.new(hrp.Position.X - center.X, 0, hrp.Position.Z - center.Z)
+		if flat.Magnitude > radius then
+			continue
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances = { terrain }
+		local hit = workspace:Raycast(Vector3.new(hrp.Position.X, center.Y + radius + 60, hrp.Position.Z), Vector3.new(0, -(radius * 2 + 140), 0), params)
+		if hit and hit.Position.Y > hrp.Position.Y - 3.2 then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			char:PivotTo(CFrame.new(hit.Position + Vector3.new(0, 3.5, 0)) * hrp.CFrame.Rotation)
+		end
+	end
+end
+
+-- Copia limpia del suelo de cada zona (terrenos y centro), tomada antes del primer cráter.
+-- Así un cráter siempre se repara al suelo original, aunque se haya solapado con otro.
+type Pristine = { min: Vector3, max: Vector3, mats: any, occs: any }
+local pristine: { [string]: Pristine } = {}
+local PRISTINE_Y0, PRISTINE_Y1 = -48, 48
+local function zoneOf(pos: Vector3): (string?, Vector3?, number?)
+	local flat = Vector3.new(pos.X, 0, pos.Z)
+	if flat.Magnitude < 120 then
+		return "hub", Vector3.zero, 124
+	end
+	for i = 1, 8 do
+		local a = (i - 1) / 8 * math.pi * 2 + math.pi / 8
+		local c = Vector3.new(math.cos(a) * 450, 0, math.sin(a) * 450)
+		if (flat - c).Magnitude < 200 then
+			return "land" .. i, c, 212
+		end
+	end
+	return nil
+end
+local function pristineFor(pos: Vector3): Pristine?
+	local key, c, half = zoneOf(pos)
+	if not key or not c or not half then
+		return nil
+	end
+	local z = pristine[key]
+	if not z then
+		local region = Region3.new(
+			Vector3.new(c.X - half, PRISTINE_Y0, c.Z - half),
+			Vector3.new(c.X + half, PRISTINE_Y1, c.Z + half)
+		):ExpandToGrid(4)
+		local mats, occs = terrain:ReadVoxels(region, 4)
+		local p = region.CFrame.Position
+		z = { min = p - region.Size / 2, max = p + region.Size / 2, mats = mats, occs = occs }
+		pristine[key] = z
+	end
+	return z
+end
+local function pristineVoxels(region: Region3): (any, any)
+	local rmin = region.CFrame.Position - region.Size / 2
+	local rmax = region.CFrame.Position + region.Size / 2
+	local z = pristineFor(region.CFrame.Position)
+	if not z or rmin.X < z.min.X or rmin.Y < z.min.Y or rmin.Z < z.min.Z or rmax.X > z.max.X or rmax.Y > z.max.Y or rmax.Z > z.max.Z then
+		return nil, nil
+	end
+	local ox = math.floor((rmin.X - z.min.X) / 4 + 0.5)
+	local oy = math.floor((rmin.Y - z.min.Y) / 4 + 0.5)
+	local oz = math.floor((rmin.Z - z.min.Z) / 4 + 0.5)
+	local nx = math.floor(region.Size.X / 4 + 0.5)
+	local ny = math.floor(region.Size.Y / 4 + 0.5)
+	local nz = math.floor(region.Size.Z / 4 + 0.5)
+	local mats, occs = {}, {}
+	for x = 1, nx do
+		local mx, ox2 = {}, {}
+		local srcM, srcO = z.mats[x + ox], z.occs[x + ox]
+		for y = 1, ny do
+			local my, oyy = {}, {}
+			local sm, so = srcM[y + oy], srcO[y + oy]
+			for zz = 1, nz do
+				my[zz] = sm[zz + oz]
+				oyy[zz] = so[zz + oz]
+			end
+			mx[y], ox2[y] = my, oyy
+		end
+		mats[x], occs[x] = mx, ox2
+	end
+	return mats, occs
+end
+
+local function carveCrater(center: Vector3, radius: number): () -> ()
+	local pad = radius * 0.4 + 4
+	local ext = Vector3.new(radius + pad, radius + pad, radius + pad)
+	local region = Region3.new(center - ext, center + ext):ExpandToGrid(4)
+	pristineFor(center)
+	local materials, occupancies = pristineVoxels(region)
+	if not materials then
+		materials, occupancies = terrain:ReadVoxels(region, 4)
+	end
+
+	terrain:FillBall(center + Vector3.new(0, radius * 0.6, 0), radius, Enum.Material.Air)
+	for i = 0, 13 do
+		local a = i / 14 * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
+		local p = center + Vector3.new(math.cos(a) * radius * 0.95, 0, math.sin(a) * radius * 0.95)
+		terrain:FillBall(p, radius * rng:NextNumber(0.16, 0.24), Enum.Material.Slate)
+	end
+	-- Fondo chamuscado
+	local scorch = Region3.new(
+		center - Vector3.new(radius * 0.9, radius * 0.8, radius * 0.9),
+		center + Vector3.new(radius * 0.9, 2, radius * 0.9)
+	):ExpandToGrid(4)
+	terrain:ReplaceMaterial(scorch, 4, Enum.Material.Slate, Enum.Material.Basalt)
+	unstickPlayers(center, radius + pad)
+
+	return function()
+		terrain:WriteVoxels(region, 4, materials, occupancies)
+		unstickPlayers(center, radius + pad)
+	end
+end
+
+-- ===== Diseño del meteorito =====
+local function buildMeteor(rarity: Rarities.Rarity, landing: Vector3, ground: Vector3, startPos: Vector3, size: number): (Model, Part)
+	local model = Instance.new("Model")
+	model.Name = "Meteor"
+	model:SetAttribute("Rarity", rarity.id)
+	model:SetAttribute("Landed", false)
+	model:SetAttribute("Target", ground)
+	model:SetAttribute("Size", size)
+	local hits = Config.BASE_HITS + Config.HITS_PER_TIER * rarity.tier
+	model:SetAttribute("HP", hits)
+	model:SetAttribute("MaxHP", hits)
+
+	local core = newPart({
+		Name = "Core",
+		Shape = Enum.PartType.Ball,
+		Material = Enum.Material.Neon,
+		Color = rarity.color,
+		Size = Vector3.one * size * 0.85,
+		CFrame = CFrame.new(startPos),
+	})
+	core.CanQuery = true -- para que el arma lo pueda apuntar
+	core.Parent = model
+	model.PrimaryPart = core
+
+	-- Placas de roca repartidas alrededor del núcleo; la luz se asoma por las grietas
+	local shardTemplate = assets:FindFirstChild("Shard") :: MeshPart?
+	local function attach(part: BasePart, cf: CFrame)
+		part.Anchored = false
+		part.Massless = true
+		part.CanCollide = false
+		part.CanQuery = true
+		part.CanTouch = false
+		part.CastShadow = false
+		part.CFrame = cf
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = core
+		weld.Part1 = part
+		weld.Parent = part
+		part.Parent = model
+	end
+	local n = 10
+	for i = 1, n do
+		local y = 1 - 2 * (i - 0.5) / n
+		local r = math.sqrt(1 - y * y)
+		local phi = i * 2.39996
+		local dir = Vector3.new(math.cos(phi) * r, y, math.sin(phi) * r)
+		local chunk: BasePart
+		if shardTemplate then
+			local k = size * 0.62 / shardTemplate.Size.Y * rng:NextNumber(0.85, 1.15)
+			local mp = shardTemplate:Clone()
+			mp.Size = shardTemplate.Size * k
+			chunk = mp
+		else
+			local s = size * rng:NextNumber(0.36, 0.48)
+			chunk = newPart({ Material = Enum.Material.Basalt, Color = ROCK_COLOR, Size = Vector3.new(s, s * 0.8, s * 0.6) })
+		end
+		chunk.Name = "Rock"
+		attach(chunk, CFrame.lookAt(core.Position, core.Position + dir) * CFrame.Angles(0, 0, rng:NextNumber(0, 6.28)) * CFrame.new(0, 0, -size * 0.36))
+	end
+
+	-- Cristales del color de la rareza: desde Rara, más cuanto más rara
+	local crystalTemplate = assets:FindFirstChild("Crystal") :: MeshPart?
+	if crystalTemplate and rarity.tier >= 3 then
+		local count = math.min(rarity.tier - 1, 7)
+		for i = 1, count do
+			local y = 1 - 2 * (i - 0.5) / count
+			local r = math.sqrt(1 - y * y)
+			local phi = i * 2.39996 + 1.2
+			local dir = Vector3.new(math.cos(phi) * r, y * 0.8 + 0.2, math.sin(phi) * r).Unit
+			local crystal = crystalTemplate:Clone()
+			local k = size * rng:NextNumber(0.32, 0.45) / crystalTemplate.Size.Y
+			crystal.Size = crystalTemplate.Size * k
+			crystal.TextureID = ""
+			crystal.Color = rarity.color
+			crystal.Material = if rarity.tier >= 5 then Enum.Material.Neon else Enum.Material.Glass
+			crystal.Transparency = if rarity.tier >= 5 then 0 else 0.1
+			crystal.Name = "Rock"
+			local pos = core.Position + dir * (size * 0.36 + crystal.Size.Y * 0.3)
+			attach(crystal, CFrame.lookAt(pos, pos + dir) * CFrame.Angles(-math.pi / 2, 0, 0) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0))
+		end
+	end
+
+	-- Aura de energía para Épica o más
+	if rarity.tier >= 4 then
+		local aura = newPart({
+			Name = "Aura",
+			Shape = Enum.PartType.Ball,
+			Material = Enum.Material.Neon,
+			Color = rarity.color,
+			Transparency = 0.95,
+			Size = Vector3.one * size * 1.2,
+		})
+		aura.Anchored = false
+		aura.Massless = true
+		aura.CFrame = core.CFrame
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = core
+		weld.Part1 = aura
+		weld.Parent = aura
+		aura.Parent = model
+		TweenService:Create(aura, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Transparency = 0.88 }):Play()
+	end
+
+	local colors = rarityColors(rarity)
+
+	local fire = Instance.new("Fire")
+	fire.Color = rarity.color
+	fire.SecondaryColor = FIRE_COLOR
+	fire.Size = math.min(30, size * 1.6)
+	fire.Heat = 25
+	fire.Parent = core
+
+	local smoke = Instance.new("Smoke")
+	smoke.Color = Color3.fromRGB(210, 200, 190)
+	smoke.Opacity = 0.06
+	smoke.Size = math.min(100, size * 1.5)
+	smoke.RiseVelocity = 2
+	smoke.Parent = core
+
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, size / 2, 0)
+	a0.Parent = core
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -size / 2, 0)
+	a1.Parent = core
+	local trail = Instance.new("Trail")
+	trail.Name = "Trail"
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Color = colors
+	trail.LightEmission = 1
+	trail.FaceCamera = true
+	trail.Lifetime = 1 + rarity.tier * 0.12
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Transparency = NumberSequence.new(0.05, 1)
+	trail.Parent = core
+
+	local light = Instance.new("PointLight")
+	light.Color = rarity.color
+	light.Range = math.min(40, size * 2)
+	light.Brightness = 1.5 + rarity.tier * 0.2
+	light.Parent = core
+
+	local center = Instance.new("Attachment")
+	center.Parent = core
+	local glitter = Instance.new("ParticleEmitter")
+	glitter.Name = "Sparkles"
+	glitter.Color = colors
+	glitter.LightEmission = 1
+	glitter.Size = NumberSequence.new(0.8, 0)
+	glitter.Speed = NumberRange.new(3, 8)
+	glitter.SpreadAngle = Vector2.new(180, 180)
+	glitter.Acceleration = Vector3.new(0, 5, 0)
+	glitter.Lifetime = NumberRange.new(0.8, 1.6)
+	glitter.Rate = 4 + rarity.tier * 4
+	glitter.Enabled = false
+	glitter.Parent = center
+
+	-- Aviso en el suelo: un anillo que pulsa donde va a caer
+	local craterRadius = size * Config.CRATER_SCALE
+	local marker = newPart({
+		Name = "Marker",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Neon,
+		Color = rarity.color,
+		Transparency = 0.4,
+		Size = Vector3.new(0.2, craterRadius * 2, craterRadius * 2),
+		CFrame = CFrame.new(ground + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+	})
+	marker.Parent = model
+	TweenService:Create(marker, TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+		Transparency = 0.85,
+	}):Play()
+
+	if rarity.tier >= Config.ANNOUNCE_TIER then
+		local beam = newPart({
+			Name = "Beam",
+			Shape = Enum.PartType.Cylinder,
+			Material = Enum.Material.Neon,
+			Color = rarity.color,
+			Transparency = 0.5,
+			Size = Vector3.new(Config.SPAWN_HEIGHT, 4, 4),
+			CFrame = CFrame.new(ground + Vector3.new(0, Config.SPAWN_HEIGHT / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		})
+		beam.Parent = model
+	end
+
+	-- Barra de golpes (aparece al caer)
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "HPGui"
+	gui.Size = UDim2.fromOffset(200, 46)
+	gui.StudsOffset = Vector3.new(0, size * 0.75, 0)
+	gui.AlwaysOnTop = true
+	gui.MaxDistance = 120
+	gui.Enabled = false
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 0.55, 0)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.TextColor3 = rarity.color
+	label.TextStrokeTransparency = 0.2
+	label.Text = rarity.name
+	label.Parent = gui
+	local back = Instance.new("Frame")
+	back.Position = UDim2.fromScale(0.1, 0.65)
+	back.Size = UDim2.fromScale(0.8, 0.25)
+	back.BackgroundColor3 = Color3.fromRGB(20, 18, 40)
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(1, 0)
+	bc.Parent = back
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = rarity.color
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(1, 0)
+	fc.Parent = fill
+	fill.Parent = back
+	back.Parent = gui
+	gui.Parent = core
+
+	return model, core
+end
+
+-- ===== Impacto =====
+local function impact(model: Model, core: Part, rarity: Rarities.Rarity, size: number, ground: Vector3)
+	local craterRadius = size * Config.CRATER_SCALE
+	restoreFor[model] = carveCrater(ground, craterRadius)
+	model:SetAttribute("Landed", true)
+
+	local tier = rarity.tier
+	local colors = rarityColors(rarity)
+	local big = tier >= Config.ANNOUNCE_TIER
+
+	flashSphere(ground, Color3.new(1, 1, 1), size, size * 3 + tier * 3, 0.25)
+	flashSphere(ground, rarity.color, size, size * 4.5 + tier * 4, 0.6)
+	expandRing(ground + Vector3.new(0, 1, 0), rarity.color, size, craterRadius * 5 + tier * 6, 0.7)
+	expandRing(ground + Vector3.new(0, 0.5, 0), DUST_COLOR, size, craterRadius * 3, 1.4, Enum.Material.SmoothPlastic)
+	dust(ground + Vector3.new(0, 2, 0), 35 + tier * 8, size * 1.4)
+	sparks(ground + Vector3.new(0, 2, 0), colors, 40 + tier * 15, 45 + tier * 6)
+	flingRocks(ground, 10 + tier * 3, 45 + tier * 6, MOON_ROCK, 0.8, 2.6)
+
+	if big then
+		pillar(ground, rarity.color, 400, size * 0.8, 1.4)
+		task.delay(0.25, function()
+			expandRing(ground + Vector3.new(0, 2, 0), rarity.color, size * 2, craterRadius * 9, 1.1)
+			sparks(ground + Vector3.new(0, 4, 0), colors, 80, 70)
+		end)
+	end
+
+	local trail = core:FindFirstChild("Trail") :: Trail?
+	if trail then
+		trail.Enabled = false
+	end
+	local fire = core:FindFirstChildOfClass("Fire")
+	if fire then
+		fire.Size = math.min(30, size * 0.6)
+		fire.Heat = 6
+	end
+	local smoke = core:FindFirstChildOfClass("Smoke")
+	if smoke then
+		smoke.Opacity = 0.08
+		smoke.RiseVelocity = 4
+	end
+	local glitter = core:FindFirstChild("Sparkles", true) :: ParticleEmitter?
+	if glitter then
+		glitter.Enabled = true
+	end
+	for _, name in { "Beam", "Marker" } do
+		local x = model:FindFirstChild(name)
+		if x then
+			x:Destroy()
+		end
+	end
+	local light = core:FindFirstChildOfClass("PointLight")
+	if light then
+		TweenService:Create(light, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+			Brightness = light.Brightness * 0.4,
+		}):Play()
+	end
+	local gui = core:FindFirstChild("HPGui") :: BillboardGui?
+	if gui then
+		gui.Enabled = true
+	end
+end
+
+local eggToPlayer: (Rarities.Rarity, Vector3, Player?) -> ()
+-- ===== Huevo e incubación =====
+local function hatch(rarity: Rarities.Rarity, position: Vector3, owner: Player?, restore: (() -> ())?)
+	local colors = rarityColors(rarity)
+	flashSphere(position, Color3.new(1, 1, 1), 3, 14 + rarity.tier * 2, 0.35)
+	sparks(position, colors, 50 + rarity.tier * 15, 40)
+	expandRing(position - Vector3.new(0, 2.5, 0), rarity.color, 4, 30 + rarity.tier * 4, 0.6)
+	flingRocks(position, 10, 30, rarity.color:Lerp(Color3.new(1, 1, 1), 0.6), 0.4, 1)
+
+	local mutation: string? = nil
+	if owner and owner.Parent then
+		mutation = Economy.onCapture(owner, rarity.id)
+	end
+	hatchFx:FireAllClients(rarity.id, position, if owner then owner.DisplayName else "", if owner then owner.UserId else 0, mutation)
+
+	if owner and owner.Parent then
+		captureResult:FireClient(owner, true, rarity.id, position)
+		local mut = mutation and Eco.MUT_BY_ID[mutation]
+		if rarity.tier >= Config.ANNOUNCE_TIER or (mut and rarity.tier >= 3) then
+			announce:FireAllClients(string.format("%s consiguió a %s%s (%s)", owner.DisplayName, if mut then mut.name .. " " else "", rarity.creature, rarity.name), rarity.id)
+		end
+	end
+
+	if restore then
+		task.delay(Config.CRATER_RESTORE_AFTER, restore)
+	end
+end
+
+local function incubate(rarity: Rarities.Rarity, ground: Vector3, owner: Player?, restore: (() -> ())?, emergeFrom: Vector3?)
+	local eggFolder2 = assets:FindFirstChild("Eggs")
+	local eggTemplate = ((eggFolder2 and eggFolder2:FindFirstChild(rarity.id)) or assets:FindFirstChild("Egg")) :: MeshPart?
+	local egg: BasePart
+	local aura: BasePart
+	local eggSize: Vector3
+	local function decor(p: BasePart)
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+	end
+	if eggTemplate then
+		-- Más grande cuanto más raro
+		eggSize = eggTemplate.Size * ((4.2 + rarity.tier * 0.3) / eggTemplate.Size.Y)
+		local e = eggTemplate:Clone()
+		e.Name = "Egg"
+		decor(e)
+		egg = e
+		local a = eggTemplate:Clone()
+		a.Name = "Aura"
+		a.TextureID = ""
+		a.Material = Enum.Material.Neon
+		a.Color = rarity.color
+		a.Transparency = 0.88
+		decor(a)
+		aura = a
+	else
+		eggSize = Vector3.new(2.8, 3.6, 2.8)
+		egg = newPart({ Name = "Egg", Shape = Enum.PartType.Ball, Material = Enum.Material.SmoothPlastic, Color = rarity.color:Lerp(Color3.new(1, 1, 1), 0.55), Size = eggSize })
+		aura = newPart({ Name = "Aura", Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = rarity.color, Transparency = 0.7, Size = eggSize * 1.2 })
+	end
+
+	local light = Instance.new("PointLight")
+	light.Color = rarity.color
+	light.Range = 18
+	light.Brightness = 2
+	light.Parent = egg
+
+	local att = Instance.new("Attachment")
+	att.Parent = egg
+	local glitter = Instance.new("ParticleEmitter")
+	glitter.Color = rarityColors(rarity)
+	glitter.LightEmission = 1
+	glitter.Size = NumberSequence.new(0.5, 0)
+	glitter.Speed = NumberRange.new(1, 3)
+	glitter.SpreadAngle = Vector2.new(180, 180)
+	glitter.Lifetime = NumberRange.new(0.6, 1.2)
+	glitter.Rate = 10 + rarity.tier * 4
+	glitter.Parent = att
+
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(220, 56)
+	gui.StudsOffset = Vector3.new(0, 3.6, 0)
+	gui.AlwaysOnTop = true
+	gui.MaxDistance = 150
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, 0, 0.55, 0)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBlack
+	title.TextScaled = true
+	title.TextColor3 = rarity.color
+	title.TextStrokeTransparency = 0.2
+	title.Text = if owner then string.format("Huevo de %s", owner.DisplayName) else "Huevo"
+	title.Parent = gui
+	local back = Instance.new("Frame")
+	back.Position = UDim2.fromScale(0.1, 0.68)
+	back.Size = UDim2.fromScale(0.8, 0.22)
+	back.BackgroundColor3 = Color3.fromRGB(20, 18, 40)
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(1, 0)
+	bc.Parent = back
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = rarity.color
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(1, 0)
+	fc.Parent = fill
+	fill.Parent = back
+	back.Parent = gui
+	gui.Parent = egg
+
+	local base = ground + Vector3.new(0, 2 + eggSize.Y * 0.5, 0)
+	local from = emergeFrom or base
+	gui.StudsOffset = Vector3.new(0, eggSize.Y * 0.5 + 1.8, 0)
+	egg.Size = eggSize * 0.2
+	aura.Size = eggSize * 0.25
+	egg.CFrame = CFrame.new(from)
+	aura.CFrame = egg.CFrame
+	egg.Parent = eggFolder
+	aura.Parent = eggFolder
+
+	local duration = Config.INCUBATE_BASE + Config.INCUBATE_PER_TIER * rarity.tier
+	TweenService:Create(fill, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(1, 1) }):Play()
+
+	-- Flota, gira y tiembla cada vez más fuerte hasta romperse
+	local t = 0
+	local conn: RBXScriptConnection
+	conn = RunService.Heartbeat:Connect(function(dt)
+		t += dt
+		local k = math.min(t / duration, 1)
+		-- Sale del núcleo: crece con rebote y sube girando hasta flotar sobre el cráter
+		local emerge = math.min(t / 0.9, 1)
+		local e = 1 - (1 - emerge) ^ 3
+		local grow = if emerge < 1 then 0.2 + 0.8 * e + 0.15 * math.sin(e * math.pi) else 1
+		egg.Size = eggSize * grow
+		aura.Size = eggSize * 1.1 * grow
+		local wobble = math.sin(t * (6 + k * 34)) * (0.04 + k * 0.3)
+		local pos = from:Lerp(base, e) + Vector3.new(0, math.sin(t * 2) * 0.4 * e, 0)
+		local cf = CFrame.new(pos) * CFrame.Angles(0, t * (1.2 + k * 3) + (1 - e) * 8, wobble)
+		egg.CFrame = cf
+		aura.CFrame = cf
+		aura.Transparency = 0.92 - 0.22 * math.abs(math.sin(t * (2.5 + k * 12)))
+		light.Brightness = 2 + k * 4
+		if t >= duration then
+			conn:Disconnect()
+			local pos = egg.Position
+			egg:Destroy()
+			aura:Destroy()
+			hatch(rarity, pos, owner, restore)
+		end
+	end)
+end
+
+-- El huevo sale del meteorito, sube girando y vuela hasta el jugador: va a su mochila
+eggToPlayer = function(rarity: Rarities.Rarity, from: Vector3, owner: Player?)
+	local eggFolder2 = assets:FindFirstChild("Eggs")
+	local template = ((eggFolder2 and eggFolder2:FindFirstChild(rarity.id)) or assets:FindFirstChild("Egg")) :: BasePart?
+	local egg: BasePart
+	local baseSize: Vector3
+	if template then
+		egg = template:Clone()
+		baseSize = template.Size * ((3 + rarity.tier * 0.25) / template.Size.Y)
+	else
+		egg = newPart({ Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = rarity.color })
+		baseSize = Vector3.new(2.4, 3, 2.4)
+	end
+	egg.Size = baseSize
+	egg.Anchored = true
+	egg.CanCollide = false
+	egg.CanQuery = false
+	egg.CFrame = CFrame.new(from)
+	egg.Parent = workspace
+	local light = Instance.new("PointLight")
+	light.Color = rarity.color
+	light.Range = 14
+	light.Brightness = 3
+	light.Parent = egg
+	flashSphere(from, Color3.new(1, 1, 1), 2, 10 + rarity.tier * 2, 0.3)
+	sparks(from, rarityColors(rarity), 40 + rarity.tier * 10, 35)
+	local peak = from + Vector3.new(0, 7 + rarity.tier * 0.6, 0)
+	local t0 = os.clock()
+	local rise = 0.7 + rarity.tier * 0.08
+	local fly = 0.55
+	local conn: RBXScriptConnection
+	conn = RunService.Heartbeat:Connect(function()
+		local t = os.clock() - t0
+		local root = owner and owner.Character and owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if t < rise then
+			local e = 1 - (1 - t / rise) ^ 3
+			egg.CFrame = CFrame.new(from:Lerp(peak, e)) * CFrame.Angles(0, t * 9, math.sin(t * 14) * 0.2)
+			return
+		end
+		local k = math.min((t - rise) / fly, 1)
+		local target = if root then root.Position else peak
+		local pos = peak:Lerp(target, k * k) + Vector3.new(0, math.sin(k * math.pi) * 4, 0)
+		egg.Size = baseSize * (1 - 0.6 * k)
+		egg.CFrame = CFrame.new(pos) * CFrame.Angles(0, t * 14, 0)
+		if k >= 1 then
+			conn:Disconnect()
+			flashSphere(pos, rarity.color, 1, 6, 0.25)
+			egg:Destroy()
+			if owner and owner.Parent then
+				Economy.giveEgg(owner, rarity.id)
+				captureResult:FireClient(owner, true, rarity.id, pos)
+				if rarity.tier >= Config.ANNOUNCE_TIER then
+					announce:FireAllClients(string.format("%s encontró un huevo %s", owner.DisplayName, rarity.name), rarity.id)
+				end
+			end
+		end
+	end)
+end
+
+-- ===== Romper el meteorito =====
+local function breakOffRock(rock: BasePart, center: Vector3, power: number)
+	local weld = rock:FindFirstChildOfClass("WeldConstraint")
+	if weld then
+		weld:Destroy()
+	end
+	rock.Name = "Falling"
+	rock.CanQuery = false
+	rock.Massless = false
+	rock.CanCollide = true
+	rock.Parent = workspace
+	-- Brasas mientras vuela
+	local emberAtt = Instance.new("Attachment")
+	emberAtt.Parent = rock
+	local embers = Instance.new("ParticleEmitter")
+	embers.Color = ColorSequence.new(FIRE_COLOR)
+	embers.LightEmission = 1
+	embers.Size = NumberSequence.new(0.5, 0)
+	embers.Lifetime = NumberRange.new(0.3, 0.6)
+	embers.Rate = 30
+	embers.Speed = NumberRange.new(1, 3)
+	embers.Parent = emberAtt
+	task.delay(1.2, function()
+		embers.Enabled = false
+	end)
+	local out = (rock.Position - center)
+	out = if out.Magnitude > 0.01 then out.Unit else Vector3.yAxis
+	rock.AssemblyLinearVelocity = out * power + Vector3.new(0, power * 0.6, 0)
+	rock.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-8, 8), rng:NextNumber(-8, 8), rng:NextNumber(-8, 8))
+	Debris:AddItem(rock, 4)
+end
+
+local function breakMeteor(meteor: Model, rarity: Rarities.Rarity, size: number)
+	meteor:SetAttribute("Broken", true)
+	local core = meteor.PrimaryPart :: Part
+	local pos = core.Position
+	local ground = meteor:GetAttribute("Target") :: Vector3
+
+	-- El huevo es de quien más daño hizo
+	local owner: Player? = nil
+	local best = 0
+	for p, dmg in damageBy[meteor] or {} do
+		if dmg > best and p.Parent then
+			owner = p
+			best = dmg
+		end
+	end
+	local ownerId = meteor:GetAttribute("OwnerId")
+	if typeof(ownerId) == "number" then
+		local ownerPlayer = Players:GetPlayerByUserId(ownerId)
+		if ownerPlayer then
+			owner = ownerPlayer
+		end
+	end
+	if meteor:GetAttribute("Giant") then
+		for p in damageBy[meteor] or {} do
+			if p.Parent then
+				Economy.giantReward(p, p == owner)
+			end
+		end
+		workspace:SetAttribute("GiantActive", false)
+		announce:FireAllClients(string.format("¡%s rompió el meteorito gigante!", if owner then owner.DisplayName else "Alguien"), rarity.id)
+	end
+	damageBy[meteor] = nil
+
+	local colors = rarityColors(rarity)
+	flashSphere(pos, Color3.new(1, 1, 1), size * 0.8, size * 2.5, 0.25)
+	flashSphere(pos, rarity.color, size * 0.8, size * 3.5, 0.5)
+	sparks(pos, colors, 70 + rarity.tier * 20, 55)
+	expandRing(ground + Vector3.new(0, 1, 0), rarity.color, size, size * 4, 0.6)
+	for _, c in meteor:GetChildren() do
+		if c.Name == "Rock" and c:IsA("BasePart") then
+			breakOffRock(c, pos, 55)
+		end
+	end
+
+	local restore = restoreFor[meteor]
+	restoreFor[meteor] = nil
+	meteor:Destroy()
+	if restore then
+		task.delay(Config.CRATER_RESTORE_AFTER, restore)
+	end
+	eggToPlayer(rarity, pos, owner)
+end
+
+-- Sobrecarga: tiembla, se hincha y se pone al rojo blanco antes de explotar
+local function overload(meteor: Model, rarity: Rarities.Rarity, size: number)
+	meteor:SetAttribute("Broken", true)
+	meteor:SetAttribute("Overload", true)
+	local core = meteor.PrimaryPart :: Part
+	local base = core.CFrame
+	local baseSize = core.Size
+	local light = core:FindFirstChildOfClass("PointLight")
+	local gui = core:FindFirstChild("HPGui") :: BillboardGui?
+	if gui then
+		gui.Enabled = false
+	end
+	sparks(core.Position, rarityColors(rarity), 40, 25)
+	local t = 0
+	local duration = 0.75
+	local conn: RBXScriptConnection
+	conn = RunService.Heartbeat:Connect(function(dt)
+		t += dt
+		if not meteor.Parent then
+			conn:Disconnect()
+			return
+		end
+		local k = math.min(t / duration, 1)
+		local j = size * 0.07 * k
+		core.CFrame = base * CFrame.new(rng:NextNumber(-j, j), rng:NextNumber(-j, j), rng:NextNumber(-j, j))
+		core.Size = baseSize * (1 + 0.2 * k + 0.06 * math.sin(t * 45))
+		core.Color = rarity.color:Lerp(Color3.new(1, 1, 1), 0.45 + 0.5 * k)
+		if light then
+			light.Brightness = 2 + k * 6
+			light.Range = math.min(50, size * 2 + k * 15)
+		end
+		if t >= duration then
+			conn:Disconnect()
+			core.CFrame = base
+			breakMeteor(meteor, rarity, size)
+		end
+	end)
+end
+
+shootRemote.OnServerEvent:Connect(function(player: Player, target: unknown)
+	-- Nunca confiar en el cliente: validar objetivo, distancia, arma y ritmo
+	if typeof(target) ~= "Instance" or not target:IsA("Model") or target.Parent ~= meteorFolder then
+		return
+	end
+	local meteor = target :: Model
+	if meteor:GetAttribute("Landed") ~= true or meteor:GetAttribute("Broken") == true then
+		return
+	end
+	local ownerId = meteor:GetAttribute("OwnerId")
+	if ownerId ~= nil and ownerId ~= player.UserId and meteor:GetAttribute("Giant") ~= true then
+		return
+	end
+	local now = os.clock()
+	if now - (lastShot[player] or 0) < Economy.cooldown(player) * 0.8 then
+		return
+	end
+	local character = player.Character
+	local tool = character and character:FindFirstChild(TOOL_NAME)
+	if not (tool and tool:IsA("Tool")) then
+		return
+	end
+	local root = (character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
+	local core = meteor.PrimaryPart
+	if not root or not core then
+		return
+	end
+	local size = (meteor:GetAttribute("Size") :: number?) or Config.METEOR_BASE_SIZE
+	if (core.Position - root.Position).Magnitude > Economy.range(player) + size / 2 + 6 then
+		return
+	end
+	lastShot[player] = now
+
+	local rarity = Rarities.byId[meteor:GetAttribute("Rarity") :: string] or Rarities.list[1]
+	local barrel = tool:FindFirstChild("Barrel") :: BasePart?
+	local from = if barrel then barrel.Position else root.Position + Vector3.new(0, 1.5, 0)
+	local toward = (from - core.Position)
+	toward = if toward.Magnitude > 0.01 then toward.Unit else Vector3.yAxis
+	local hitPoint = core.Position + toward * size * 0.42
+
+	-- El rayo y las chispas los dibuja cada cliente (más fluido)
+	shotFx:FireAllClients(player, hitPoint, rarity.id)
+
+	local dmg = Economy.damage(player)
+	local hp = math.max(0, (meteor:GetAttribute("HP") :: number) - dmg)
+	meteor:SetAttribute("HP", hp)
+	local d = damageBy[meteor] or {}
+	damageBy[meteor] = d
+	d[player] = (d[player] or 0) + dmg
+
+	if hp <= 0 then
+		overload(meteor, rarity, size)
+		return
+	end
+
+	-- Se calienta: el núcleo se aclara con cada golpe
+	local maxHp = (meteor:GetAttribute("MaxHP") :: number?) or 1
+	core.Color = rarity.color:Lerp(Color3.new(1, 1, 1), (1 - hp / maxHp) * 0.3)
+
+	-- Se le van cayendo pedazos de roca con cada golpe
+	local rocks = {}
+	for _, c in meteor:GetChildren() do
+		if c.Name == "Rock" and c:IsA("BasePart") then
+			table.insert(rocks, c)
+		end
+	end
+	local drop = math.ceil(#rocks / (hp + 1))
+	for i = 1, math.min(drop, #rocks) do
+		breakOffRock(rocks[i], core.Position, 30)
+	end
+	local gui = core:FindFirstChild("HPGui")
+	local fill = gui and gui:FindFirstChild("Fill", true) :: Frame?
+	if fill then
+		local max = (meteor:GetAttribute("MaxHP") :: number?) or 1
+		TweenService:Create(fill, TweenInfo.new(0.15), { Size = UDim2.fromScale(hp / max, 1) }):Play()
+	end
+end)
+
+-- ===== Aparición =====
+local function isFree(pos: Vector3): boolean
+	for _, m in meteorFolder:GetChildren() do
+		local target = m:GetAttribute("Target")
+		if typeof(target) == "Vector3" and (Vector3.new(target.X, 0, target.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude < 45 then
+			return false
+		end
+	end
+	return true
+end
+
+local function clampToArena(pos: Vector3): Vector3
+	local flat = Vector3.new(pos.X, 0, pos.Z)
+	if flat.Magnitude > Config.ARENA_RADIUS then
+		flat = flat.Unit * Config.ARENA_RADIUS
+	end
+	return flat
+end
+
+-- Posición para un meteorito en el terreno privado de "owner" (anillo entre cúpula y borde)
+local function candidateFor(owner: Player): Vector3?
+	local land = Economy.landOf(owner)
+	if not land then
+		return nil
+	end
+	local inner = land.domeRadius + 14
+	local outer = land.landRadius - 14
+	local root = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	for _ = 1, 10 do
+		local pos: Vector3
+		if root and rng:NextNumber() < Config.NEAR_PLAYER_CHANCE then
+			local a = rng:NextNumber(0, math.pi * 2)
+			local dist = rng:NextNumber(Config.NEAR_MIN * 0.7, Config.NEAR_MAX * 0.8)
+			pos = root.Position + Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
+		else
+			local a = rng:NextNumber(0, math.pi * 2)
+			local dist = rng:NextNumber(inner, outer)
+			pos = land.center + Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
+		end
+		local rel = Vector3.new(pos.X - land.center.X, 0, pos.Z - land.center.Z)
+		local d = rel.Magnitude
+		if d < inner or d > outer then
+			local dir = if d > 0.01 then rel.Unit else Vector3.xAxis
+			pos = land.center + dir * math.clamp(d, inner, outer)
+		end
+		pos = Vector3.new(pos.X, 0, pos.Z)
+		-- no caer sobre la banda transportadora
+		local rel2 = Vector3.new(pos.X - land.center.X, 0, pos.Z - land.center.Z)
+		local along = rel2:Dot(land.toHub)
+		if along > 0 and (rel2 - land.toHub * along).Magnitude < 11 then
+			continue
+		end
+		if isFree(pos) then
+			return pos
+		end
+	end
+	return nil
+end
+
+
+local function spawnMeteor(forced: Rarities.Rarity?, at: Vector3?, giant: boolean?, owner: Player?)
+	local flat = at or (owner and candidateFor(owner))
+	if not flat then
+		return
+	end
+	local luck = if owner then Economy.luck(owner) else 1
+	local rarity = forced or (if giant then Rarities.roll(rng, Eco.GIANT_LUCK, Eco.GIANT_MIN_TIER) else Rarities.roll(rng, luck))
+	local size = sizeFor(rarity) * (if giant then 2.1 else 1)
+	local ground = Vector3.new(flat.X, groundY(flat.X, flat.Z), flat.Z)
+	local landing = ground + Vector3.new(0, size * 0.05, 0)
+	local side = rng:NextNumber(0, math.pi * 2)
+	local startPos = landing
+		+ Vector3.new(math.cos(side) * Config.SPAWN_SIDE_OFFSET, Config.SPAWN_HEIGHT, math.sin(side) * Config.SPAWN_SIDE_OFFSET)
+
+	local model, core = buildMeteor(rarity, landing, ground, startPos, size)
+	if owner then
+		model:SetAttribute("OwnerId", owner.UserId)
+	end
+	if giant then
+		model:SetAttribute("Giant", true)
+		local hp = (model:GetAttribute("HP") :: number) * 6
+		model:SetAttribute("HP", hp)
+		model:SetAttribute("MaxHP", hp)
+	end
+	model.Parent = meteorFolder
+
+	local big = giant or rarity.tier >= Config.ANNOUNCE_TIER
+	if big then
+		announce:FireAllClients(string.format("¡Un meteorito %s está cayendo!", rarity.name), rarity.id)
+	end
+
+	local fallTime = Config.FALL_TIME + (if big then Config.BIG_FALL_EXTRA else 0)
+	model:SetAttribute("FallTime", fallTime)
+	local endCFrame = CFrame.new(landing)
+		* CFrame.Angles(rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28))
+	local fall = TweenService:Create(core, TweenInfo.new(fallTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		CFrame = endCFrame,
+	})
+	fall:Play()
+	fall.Completed:Connect(function()
+		if model.Parent then
+			impact(model, core, rarity, size, ground)
+		end
+	end)
+
+	-- Se apaga si nadie lo rompe
+	task.delay(fallTime + Config.METEOR_LIFETIME, function()
+		if not model.Parent or model:GetAttribute("Broken") == true then
+			return
+		end
+		model:SetAttribute("Landed", false)
+		damageBy[model] = nil
+		if model:GetAttribute("Giant") then
+			workspace:SetAttribute("GiantActive", false)
+		end
+		for _, x in model:GetDescendants() do
+			if x:IsA("BasePart") then
+				TweenService:Create(x, TweenInfo.new(1), { Transparency = 1 }):Play()
+			elseif x:IsA("Fire") or x:IsA("Smoke") or x:IsA("ParticleEmitter") then
+				x.Enabled = false
+			end
+		end
+		task.wait(1.1)
+		local restore = restoreFor[model]
+		restoreFor[model] = nil
+		model:Destroy()
+		if restore then
+			task.delay(Config.CRATER_RESTORE_AFTER, restore)
+		end
+	end)
+end
+
+-- ===== Solo en Studio: forzar un meteorito para probar =====
+-- Desde la barra de comandos (en Play, servidor):
+-- game.ServerStorage.DebugSpawnMeteor:Fire("Legendary", Vector3.new(0, 0, -50))
+if RunService:IsStudio() then
+	local debugEvent = Instance.new("BindableEvent")
+	debugEvent.Name = "DebugSpawnMeteor"
+	debugEvent.Event:Connect(function(rarityId: string, at: Vector3?)
+		spawnMeteor(Rarities.byId[rarityId], at)
+	end)
+	debugEvent.Parent = game:GetService("ServerStorage")
+end
+
+-- ===== Hacer caer un meteorito a pedido (comando /meteoro y panel de pruebas) =====
+local devSpawn = remotes:WaitForChild("DevSpawn") :: RemoteEvent
+local lastDevSpawn: { [Player]: number } = {}
+local function devSpawnFor(player: Player, rarityId: unknown)
+	if player:GetAttribute("IsDev") ~= true then
+		return
+	end
+	if typeof(rarityId) ~= "string" or not Rarities.byId[rarityId] then
+		return
+	end
+	local now = os.clock()
+	if now - (lastDevSpawn[player] or 0) < 0.5 then
+		return
+	end
+	lastDevSpawn[player] = now
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local at: Vector3? = nil
+	if root then
+		local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		look = if look.Magnitude > 0.01 then look.Unit else Vector3.new(0, 0, -1)
+		local p = root.Position + look * 45
+		at = Vector3.new(p.X, 0, p.Z)
+	end
+	spawnMeteor(Rarities.byId[rarityId], at, false, player)
+end
+devSpawn.OnServerEvent:Connect(devSpawnFor)
+
+-- Comando de chat: /meteoro legendaria
+local textChat = game:GetService("TextChatService")
+local commands = textChat:FindFirstChild("TextChatCommands")
+local meteorCommand = commands and commands:FindFirstChild("MeteoroCommand") :: TextChatCommand?
+if meteorCommand then
+	meteorCommand.Triggered:Connect(function(source: TextSource, text: string)
+		local p = Players:GetPlayerByUserId(source.UserId)
+		local arg = text:match("^%S+%s+(.+)$")
+		local rarity = if arg then Rarities.fromText(arg) else nil
+		if p and rarity then
+			devSpawnFor(p, rarity.id)
+		end
+	end)
+end
+
+-- ===== Bucle de aparición (privado por jugador) y tormentas =====
+-- Cada jugador recibe sus propios meteoritos en su terreno, solo mientras está en él.
+local nextSpawn: { [Player]: number } = {}
+Players.PlayerRemoving:Connect(function(p)
+	nextSpawn[p] = nil
+	for _, m in meteorFolder:GetChildren() do
+		if m:GetAttribute("OwnerId") == p.UserId and m:GetAttribute("Broken") ~= true then
+			local restore = restoreFor[m]
+			restoreFor[m] = nil
+			m:Destroy()
+			if restore then
+				task.delay(1, restore)
+			end
+		end
+	end
+end)
+task.spawn(function()
+	local nextStorm = os.clock() + Config.STORM_EVERY
+	workspace:SetAttribute("Storm", false)
+	while true do
+		local now = os.clock()
+		if now >= nextStorm then
+			stormUntil = now + Config.STORM_DURATION
+			nextStorm = now + Config.STORM_EVERY
+			workspace:SetAttribute("Storm", true)
+			announce:FireAllClients(string.format("¡Tormenta de meteoros! Caen el triple en tu terreno durante %d segundos", Config.STORM_DURATION), "Storm")
+		elseif workspace:GetAttribute("Storm") == true and now >= stormUntil then
+			workspace:SetAttribute("Storm", false)
+			announce:FireAllClients("La tormenta terminó", nil)
+		end
+		local storm = now < stormUntil
+		local owned: { [number]: number } = {}
+		for _, m in meteorFolder:GetChildren() do
+			local id = m:GetAttribute("OwnerId")
+			if typeof(id) == "number" and m:GetAttribute("Broken") ~= true then
+				owned[id] = (owned[id] or 0) + 1
+			end
+		end
+		for _, p in Players:GetPlayers() do
+			local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not root or not Economy.isInLand(p, root.Position) then
+				continue
+			end
+			local max = Economy.maxMeteors(p) * (if storm then 2 else 1)
+			if (owned[p.UserId] or 0) < max and now >= (nextSpawn[p] or 0) then
+				nextSpawn[p] = now + Config.SPAWN_INTERVAL / (if storm then Config.STORM_RATE else 1)
+				task.spawn(spawnMeteor, nil, nil, false, p)
+			end
+		end
+		task.wait(0.5)
+	end
+end)
+
+-- ===== Meteorito gigante: evento de todo el servidor =====
+task.spawn(function()
+	task.wait(Eco.GIANT_FIRST - Eco.GIANT_WARNING)
+	while true do
+		local landAt = workspace:GetServerTimeNow() + Eco.GIANT_WARNING
+		local a = rng:NextNumber(0, math.pi * 2)
+		local spot = Vector3.new(math.cos(a) * 40, 0, math.sin(a) * 40)
+		workspace:SetAttribute("GiantAt", landAt)
+		workspace:SetAttribute("GiantSpot", spot)
+		announce:FireAllClients("¡Un METEORITO GIGANTE caerá en 60 segundos! Todos los que ayuden a romperlo ganan premio", "Legendary")
+		task.wait(Eco.GIANT_WARNING - Config.FALL_TIME - Config.BIG_FALL_EXTRA)
+		workspace:SetAttribute("GiantActive", true)
+		spawnMeteor(nil, spot, true)
+		task.wait(Config.FALL_TIME + Config.BIG_FALL_EXTRA + 1)
+		workspace:SetAttribute("GiantAt", nil)
+		task.wait(Eco.GIANT_EVERY - Eco.GIANT_WARNING)
+	end
+end)
+
+-- Solo en Studio: forzar el meteorito gigante para probar
+if RunService:IsStudio() then
+	local ev = Instance.new("BindableEvent")
+	ev.Name = "DebugGiant"
+	ev.Event:Connect(function()
+		local a = rng:NextNumber(0, math.pi * 2)
+		spawnMeteor(nil, Vector3.new(math.cos(a) * 40, 0, math.sin(a) * 40), true)
+	end)
+	ev.Parent = game:GetService("ServerStorage")
+end
+
+-- ===== Red de seguridad: nadie se cae de la Luna =====
+task.spawn(function()
+	local Players = game:GetService("Players")
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { terrain }
+	while true do
+		task.wait(0.5)
+		for _, plr in Players:GetPlayers() do
+			local char = plr.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hrp and hrp.Position.Y < -35 then
+				local hit = workspace:Raycast(Vector3.new(hrp.Position.X, 400, hrp.Position.Z), Vector3.new(0, -800, 0), params)
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				if hit then
+					char:PivotTo(CFrame.new(hrp.Position.X, hit.Position.Y + 4, hrp.Position.Z))
+				else
+					char:PivotTo(CFrame.new(0, 8, 0))
+				end
+			end
+		end
+	end
+end)

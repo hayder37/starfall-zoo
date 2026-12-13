@@ -1,0 +1,1096 @@
+--!strict
+-- Economía de Starfall Zoo: perfiles guardados, monedas por segundo, mascotas, zoológico,
+-- mejoras, regalos por tiempo, oleadas con resumen, metas por especies y ganancias sin conexión.
+-- El servidor es la única autoridad: el cliente solo pide acciones y se validan aquí.
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local HttpService = game:GetService("HttpService")
+
+local Rarities = require(ReplicatedStorage.Shared.Rarities)
+local Eco = require(ReplicatedStorage.Shared.Economy)
+local Zoo = require(ServerStorage.Modules.Zoo)
+
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local stateRemote = remotes:WaitForChild("State") :: RemoteEvent
+local actionRemote = remotes:WaitForChild("Action") :: RemoteEvent
+local notifyRemote = remotes:WaitForChild("Notify") :: RemoteEvent
+local hatchFx = remotes:WaitForChild("HatchFx") :: RemoteEvent
+local announceRemote = remotes:WaitForChild("Announce") :: RemoteEvent
+local rng = Random.new()
+
+local Service = {}
+
+-- Un objeto del inventario: huevo o mascota. slot = espacio de la cúpula donde está (nil = en la mochila)
+type Pet = { id: string, r: string, m: string?, slot: number?, egg: boolean?, hatchAt: number?, left: number?, hatching: boolean?, placed: any }
+type Profile = {
+	v: number,
+	coins: number,
+	total: number,
+	pets: { Pet },
+	index: { [string]: number },
+	captures: number,
+	up: { [string]: number },
+	slots: number, -- espacios extra ganados con metas
+	dome: number,
+	last: number,
+	day: string,
+	play: number,
+	gifts: { [string]: boolean },
+	milestones: { [string]: boolean },
+	luckUntil: number,
+}
+type Session = {
+	waveStart: number,
+	waveCaptures: number,
+	waveCoins: number,
+	waveBest: number,
+	lastAction: number,
+	actionBudget: number,
+	dirtyState: boolean,
+}
+
+local profiles: { [Player]: Profile } = {}
+local sessions: { [Player]: Session } = {}
+
+-- ===== Guardado (DataStore con candado de sesión) =====
+local STORE_NAME = "StarfallZoo_v1"
+local store: DataStore? = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(STORE_NAME)
+	end)
+	if ok then
+		store = result
+	end
+end
+local storeWorks = false
+if store then
+	local ok = pcall(function()
+		return (store :: DataStore):GetAsync("__probe")
+	end)
+	storeWorks = ok
+	if not ok then
+		warn("[Economía] El guardado no está disponible (en Studio: activa 'Enable Studio Access to API Services'). Los datos de esta sesión no se guardarán.")
+	end
+end
+
+local function today(): string
+	return os.date("!%Y-%m-%d") :: string
+end
+
+local function defaultProfile(): Profile
+	local index = {}
+	for _, r in Rarities.list do
+		index[r.id] = 0
+	end
+	return {
+		v = 1, coins = 0, total = 0, pets = {}, index = index, captures = 0,
+		up = { power = 0, damage = 0, reload = 0, luck = 0, speed = 0, land = 0 }, slots = 0, dome = 1,
+		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0,
+	}
+end
+
+local function reconcile(data: any): Profile
+	local d = defaultProfile()
+	if type(data) ~= "table" then
+		return d
+	end
+	for k, v in d :: any do
+		if data[k] == nil then
+			data[k] = v
+		end
+	end
+	for _, r in Rarities.list do
+		data.index[r.id] = data.index[r.id] or 0
+	end
+	for _, u in Eco.UPGRADES do
+		data.up[u.id] = data.up[u.id] or 0
+	end
+	-- migración: antes era placed=true/false; ahora cada colocada tiene su espacio
+	local nextSlot = 1
+	for _, pet in data.pets do
+		if pet.placed == true and pet.slot == nil then
+			pet.slot = nextSlot
+			nextSlot += 1
+		end
+		pet.placed = nil
+		if pet.hatching then
+			pet.hatching = nil
+			pet.egg = nil
+		end
+	end
+	return data
+end
+
+local function retry<T>(fn: () -> T): (boolean, T?)
+	for attempt = 1, 4 do
+		local ok, res = pcall(fn)
+		if ok then
+			return true, res
+		end
+		warn("[Economía] Error de DataStore, reintento " .. attempt .. ": " .. tostring(res))
+		task.wait(2 ^ attempt)
+	end
+	return false, nil
+end
+
+local function loadProfile(player: Player): Profile
+	if not storeWorks then
+		return defaultProfile()
+	end
+	local key = "p_" .. player.UserId
+	local loaded: any = nil
+	local stolen = false
+	for attempt = 1, 5 do
+		stolen = attempt >= 5
+		local ok = retry(function()
+			return (store :: DataStore):UpdateAsync(key, function(old: any)
+				local now = os.time()
+				if type(old) == "table" and old.lock and old.lock.job ~= game.JobId and now - (old.lock.t or 0) < 120 and not stolen then
+					loaded = nil
+					return nil -- otro servidor lo tiene: no tocar
+				end
+				local data = reconcile(old)
+				;(data :: any).lock = { job = game.JobId, t = now }
+				loaded = data
+				return data
+			end)
+		end)
+		if ok and loaded then
+			return reconcile(loaded)
+		end
+		task.wait(6)
+	end
+	return reconcile(loaded)
+end
+
+local function saveProfile(player: Player, release: boolean)
+	local data = profiles[player]
+	if not data or not storeWorks then
+		return
+	end
+	data.last = os.time()
+	local key = "p_" .. player.UserId
+	retry(function()
+		return (store :: DataStore):UpdateAsync(key, function(old: any)
+			if type(old) == "table" and old.lock and old.lock.job ~= game.JobId then
+				return nil -- perdimos el candado: no sobrescribir
+			end
+			local copy = table.clone(data :: any)
+			copy.lock = if release then nil else { job = game.JobId, t = os.time() }
+			return copy
+		end)
+	end)
+end
+
+-- ===== Cálculos =====
+local function rarityOf(pet: Pet): Rarities.Rarity
+	return Rarities.byId[pet.r]
+end
+
+local function slotsOf(p: Profile): number
+	return Eco.slotsFor(p.dome, p.slots)
+end
+
+-- mascotas colocadas que producen (no huevos ni naciendo)
+local function producing(pet: Pet): boolean
+	return pet.slot ~= nil and not pet.egg and not pet.hatching
+end
+
+local function placedItems(p: Profile): { Pet }
+	local list = {}
+	for _, pet in p.pets do
+		if pet.slot then
+			table.insert(list, pet)
+		end
+	end
+	return list
+end
+
+local function luckOf(p: Profile): number
+	return Eco.luck(p.up.luck or 0) * (if p.luckUntil > os.time() then Eco.LUCK_MULT else 1)
+end
+
+local function cpsOf(p: Profile): number
+	local total = 0
+	for _, pet in p.pets do
+		if producing(pet) then
+			local r = rarityOf(pet)
+			if r then
+				total += Eco.petCps(r.tier, pet.m)
+			end
+		end
+	end
+	return total
+end
+
+local function speciesOf(p: Profile): number
+	local n = 0
+	for _, c in p.index do
+		if c > 0 then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function petValue(pet: Pet): number
+	local r = rarityOf(pet)
+	if not r then
+		return 0
+	end
+	local v = Eco.petCps(r.tier, pet.m) * Eco.SELL_FACTOR
+	return math.floor(if pet.egg then Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL else v)
+end
+
+local function findPet(p: Profile, id: string): (Pet?, number?)
+	for i, pet in p.pets do
+		if pet.id == id then
+			return pet, i
+		end
+	end
+	return nil, nil
+end
+
+local function occupant(p: Profile, slot: number): Pet?
+	for _, pet in p.pets do
+		if pet.slot == slot then
+			return pet
+		end
+	end
+	return nil
+end
+
+local function freeSlot(p: Profile): number?
+	for s = 1, slotsOf(p) do
+		if not occupant(p, s) then
+			return s
+		end
+	end
+	return nil
+end
+
+local function newId(): string
+	return HttpService:GenerateGUID(false):sub(1, 8)
+end
+
+-- colocar / quitar (los huevos guardan su progreso de incubación)
+local function putIn(item: Pet, slot: number)
+	item.slot = slot
+	if item.egg then
+		local r = rarityOf(item)
+		item.hatchAt = os.time() + (item.left or Eco.INCUBATE[r.tier])
+		item.left = nil
+	end
+end
+
+local function takeOut(item: Pet)
+	if item.egg and item.hatchAt then
+		item.left = math.max(0, item.hatchAt - os.time())
+		item.hatchAt = nil
+	end
+	item.slot = nil
+end
+
+-- ===== Inventario de Roblox (mochila) =====
+-- Cada huevo y mascota guardada es una herramienta: se equipa y se pone en un espacio de la cúpula
+local toolsOf: { [Player]: { [string]: Tool } } = {}
+
+local function makeTool(pet: Pet): Tool
+	local r = rarityOf(pet)
+	local mut = pet.m and Eco.MUT_BY_ID[pet.m]
+	local tool = Instance.new("Tool")
+	tool.CanBeDropped = false
+	tool.Name = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature
+	tool.ToolTip = if pet.egg then "Ponlo en un espacio de tu cúpula para que nazca" else "Ponlo en un espacio de tu cúpula para que produzca"
+	tool:SetAttribute("ItemId", pet.id)
+	tool:SetAttribute("ItemKind", if pet.egg then "egg" else "pet")
+	tool:SetAttribute("Rarity", r.id)
+	local eggs = ReplicatedStorage.Assets:FindFirstChild("Eggs")
+	local template = eggs and eggs:FindFirstChild(r.id)
+	local handle: BasePart
+	if pet.egg and template and template:IsA("BasePart") then
+		handle = template:Clone()
+		handle.Size = template.Size * (1.4 / template.Size.Y)
+		for _, c in handle:GetChildren() do
+			if not c:IsA("SurfaceAppearance") then
+				c:Destroy()
+			end
+		end
+	else
+		local orb = Instance.new("Part")
+		orb.Shape = Enum.PartType.Ball
+		orb.Size = Vector3.one * 1.1
+		orb.Material = Enum.Material.Neon
+		orb.Color = if mut then mut.color else r.color
+		handle = orb
+		local sp = Instance.new("Sparkles")
+		sp.SparkleColor = orb.Color
+		sp.Parent = orb
+	end
+	handle.Name = "Handle"
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.Massless = true
+	local light = Instance.new("PointLight")
+	light.Color = r.color
+	light.Range = 6
+	light.Parent = handle
+	handle.Parent = tool
+	tool.Grip = CFrame.new(0, 0, -0.4)
+	return tool
+end
+
+local function syncTools(player: Player)
+	local p = profiles[player]
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not p or not backpack then
+		return
+	end
+	local have: { [string]: Tool } = {}
+	for _, container in { backpack, player.Character } do
+		if container then
+			for _, t in container:GetChildren() do
+				local id = t:IsA("Tool") and t:GetAttribute("ItemId")
+				if typeof(id) == "string" then
+					have[id] = t
+				end
+			end
+		end
+	end
+	local want: { [string]: Pet } = {}
+	for _, pet in p.pets do
+		if not pet.slot then
+			want[pet.id] = pet
+		end
+	end
+	for id, t in have do
+		local pet = want[id]
+		if not pet or t:GetAttribute("ItemKind") ~= (if pet.egg then "egg" else "pet") then
+			t:Destroy()
+			have[id] = nil
+		end
+	end
+	for id, pet in want do
+		if not have[id] then
+			makeTool(pet).Parent = backpack
+		end
+	end
+end
+
+-- ===== Mercado (igual para todo el servidor) =====
+type Offer = { key: string, kind: string, r: string, m: string?, price: number, stock: number }
+local market: { Offer } = {}
+local marketAt = 0
+
+local function rollMutation(): string?
+	local roll = math.random()
+	local acc = 0
+	for _, mu in Eco.MUTATIONS do
+		acc += mu.chance
+		if roll < acc then
+			return mu.id
+		end
+	end
+	return nil
+end
+
+local function restockMarket()
+	table.clear(market)
+	for i = 1, Eco.MARKET_SIZE do
+		local r = Rarities.roll(rng, Eco.MARKET_LUCK)
+		local kind = if i <= 4 then "egg" else "pet"
+		local mut: string? = nil
+		if kind == "pet" and rng:NextNumber() < 0.35 then
+			mut = if rng:NextNumber() < 0.75 then "gold" else "neon"
+		end
+		table.insert(market, {
+			key = newId(), kind = kind, r = r.id, m = mut,
+			price = if kind == "egg" then Eco.eggPrice(r.tier) else Eco.petPrice(r.tier, mut),
+			stock = if r.tier >= 5 then 1 else rng:NextInteger(2, 4),
+		})
+	end
+	marketAt = os.time() + Eco.MARKET_EVERY
+end
+
+-- ===== Estado hacia el cliente =====
+local function applyAttributes(player: Player, p: Profile)
+	player:SetAttribute("Range", Eco.range(p.up.power))
+	player:SetAttribute("Damage", Eco.damage(p.up.damage))
+	player:SetAttribute("Cooldown", Eco.cooldown(p.up.reload))
+	player:SetAttribute("LuckUntil", p.luckUntil)
+	player:SetAttribute("Luck", luckOf(p))
+	player:SetAttribute("Dome", p.dome)
+	player:SetAttribute("LandLevel", p.up.land or 0)
+	player:SetAttribute("CPS", cpsOf(p))
+	local speed = Eco.walkSpeed(p.up.speed or 0)
+	player:SetAttribute("WalkSpeed", speed)
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = speed
+	end
+end
+
+local function clientPets(p: Profile): { any }
+	local list = {}
+	for _, pet in p.pets do
+		table.insert(list, {
+			id = pet.id, r = pet.r, m = if pet.egg then nil else pet.m, -- la mutación se descubre al nacer
+			placed = pet.slot ~= nil, slot = pet.slot, egg = pet.egg == true, hatchAt = pet.hatchAt, left = pet.left,
+			hatching = pet.hatching == true,
+		})
+	end
+	return list
+end
+
+local function sendState(player: Player)
+	local p = profiles[player]
+	local s = sessions[player]
+	if not p or not s then
+		return
+	end
+	stateRemote:FireClient(player, {
+		pets = clientPets(p),
+		slots = slotsOf(p),
+		dome = p.dome,
+		luck = luckOf(p),
+		up = p.up,
+		play = p.play,
+		gifts = p.gifts,
+		milestones = p.milestones,
+		index = p.index,
+		luckUntil = p.luckUntil,
+		waveEnds = s.waveStart + Eco.WAVE_SECONDS,
+		cps = cpsOf(p),
+		species = speciesOf(p),
+		captures = p.captures,
+		noSave = not storeWorks,
+		serverNow = os.time(),
+		market = market,
+		marketAt = marketAt,
+	})
+end
+
+local function refreshZoo(player: Player)
+	local p = profiles[player]
+	if p then
+		Zoo.render(player, placedItems(p), slotsOf(p), cpsOf(p), p.dome, p.up.land or 0)
+	end
+end
+
+local function syncAll(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	applyAttributes(player, p)
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		(stats :: any).Monedas.Value = math.floor(p.coins)
+		;(stats :: any).Especies.Value = speciesOf(p)
+	end
+	local index = player:FindFirstChild("Index")
+	if index then
+		for id, c in p.index do
+			local v = index:FindFirstChild(id) :: IntValue?
+			if v then
+				v.Value = c
+			end
+		end
+	end
+	syncTools(player)
+	sendState(player)
+end
+
+local function notify(player: Player, payload: { [string]: any })
+	notifyRemote:FireClient(player, payload)
+end
+
+local function addCoins(player: Player, p: Profile, amount: number)
+	p.coins += amount
+	p.total += amount
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		(stats :: any).Monedas.Value = math.floor(p.coins)
+	end
+end
+
+local function checkMilestones(player: Player, p: Profile)
+	local species = speciesOf(p)
+	for i, ms in Eco.MILESTONES do
+		local key = tostring(i)
+		if species >= ms.species and not p.milestones[key] then
+			p.milestones[key] = true
+			p.slots += ms.slots
+			addCoins(player, p, ms.coins)
+			notify(player, { kind = "milestone", title = ms.title, slots = ms.slots, coins = ms.coins, species = ms.species })
+		end
+	end
+end
+
+-- llena los espacios libres con las mejores mascotas guardadas (no toca huevos)
+local function autoPlace(p: Profile)
+	local stored = {}
+	for _, pet in p.pets do
+		if not pet.slot and not pet.egg then
+			table.insert(stored, pet)
+		end
+	end
+	table.sort(stored, function(a, b)
+		return petValue(a) > petValue(b)
+	end)
+	for _, pet in stored do
+		local s = freeSlot(p)
+		if not s then
+			break
+		end
+		putIn(pet, s)
+	end
+end
+
+-- ===== API para MeteorService =====
+function Service.isReady(player: Player): boolean
+	return profiles[player] ~= nil
+end
+function Service.range(player: Player): number
+	return (player:GetAttribute("Range") :: number?) or Eco.range(0)
+end
+function Service.cooldown(player: Player): number
+	return (player:GetAttribute("Cooldown") :: number?) or Eco.cooldown(0)
+end
+function Service.damage(player: Player): number
+	return (player:GetAttribute("Damage") :: number?) or 1
+end
+function Service.luck(player: Player): number
+	local p = profiles[player]
+	return if p then luckOf(p) else 1
+end
+
+-- Al romper un meteorito: el huevo va a la mochila. La mutación se decide ya, pero se ve al nacer.
+function Service.giveEgg(player: Player, rarityId: string): boolean
+	local p = profiles[player]
+	local s = sessions[player]
+	local rarity = Rarities.byId[rarityId]
+	if not p or not s or not rarity then
+		return false
+	end
+	p.captures += 1
+	p.index[rarityId] = (p.index[rarityId] or 0) + 1
+	s.waveCaptures += 1
+	s.waveBest = math.max(s.waveBest, rarity.tier)
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		(stats :: any).Capturas.Value = p.captures
+	end
+	local sold = 0
+	if #p.pets >= Eco.MAX_PETS then
+		sold = math.floor(Eco.CPS[rarity.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL)
+		addCoins(player, p, sold)
+	else
+		table.insert(p.pets, { id = newId(), r = rarityId, m = rollMutation(), egg = true })
+	end
+	checkMilestones(player, p)
+	notify(player, { kind = "egg", r = rarityId, sold = sold, first = p.captures <= 2 })
+	syncAll(player)
+	return true
+end
+-- compatibilidad
+Service.onCapture = function(player: Player, rarityId: string): string?
+	Service.giveEgg(player, rarityId)
+	return nil
+end
+
+function Service.landOf(player: Player)
+	return Zoo.landOf(player)
+end
+function Service.isInLand(player: Player, pos: Vector3): boolean
+	return Zoo.isInLand(player, pos)
+end
+function Service.domeOf(player: Player): number
+	local p = profiles[player]
+	return if p then p.dome else 1
+end
+function Service.maxMeteors(player: Player): number
+	local p = profiles[player]
+	return if p then Eco.maxMeteors(p.dome, p.up.land or 0) else 3
+end
+
+function Service.giantReward(player: Player, breaker: boolean)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	local amount = math.floor((500 + cpsOf(p) * Eco.GIANT_REWARD_SECONDS) * (if breaker then 2 else 1))
+	addCoins(player, p, amount)
+	notify(player, { kind = "giantReward", coins = amount, breaker = breaker })
+end
+
+-- ===== Nacimiento de huevos en la cúpula =====
+local function hatchEgg(player: Player, p: Profile, item: Pet)
+	local r = rarityOf(item)
+	local pos = Zoo.padPosition(player, item.slot :: number)
+	item.egg = nil
+	item.hatchAt = nil
+	item.hatching = true
+	refreshZoo(player)
+	if pos then
+		hatchFx:FireAllClients(r.id, pos, player.DisplayName, player.UserId, item.m)
+	end
+	local mut = item.m and Eco.MUT_BY_ID[item.m]
+	if r.tier >= 6 or (mut and r.tier >= 3) then
+		announceRemote:FireAllClients(string.format("¡En la cúpula de %s nació %s%s (%s)!", player.DisplayName, if mut then mut.name .. " " else "", r.creature, r.name), r.id)
+	end
+	task.delay(Eco.HATCH_SHOW[r.tier] or 5, function()
+		if profiles[player] ~= p then
+			return
+		end
+		item.hatching = nil
+		notify(player, { kind = "hatched", r = r.id, m = item.m })
+		refreshZoo(player)
+		syncAll(player)
+	end)
+end
+
+-- ===== Acciones del cliente (todo validado) =====
+local handlers: { [string]: (Player, Profile, any) -> () } = {}
+
+handlers.place = function(player, p, msg)
+	if type(msg.id) ~= "string" then return end
+	local pet = findPet(p, msg.id)
+	if not pet or pet.slot or pet.hatching then return end
+	local s = freeSlot(p)
+	if not s then
+		notify(player, { kind = "error", text = "Tu cúpula está llena. Quita algo o agranda la cúpula." })
+		return
+	end
+	putIn(pet, s)
+end
+
+handlers.store = function(player, p, msg)
+	if type(msg.id) ~= "string" then return end
+	local pet = findPet(p, msg.id)
+	if pet and pet.slot and not pet.hatching then
+		takeOut(pet)
+	end
+end
+
+-- poner algo de la mochila en un espacio concreto (o vaciarlo si no viene id)
+handlers.slotSet = function(player, p, msg)
+	local slot = tonumber(msg.slot)
+	if not slot or slot ~= math.floor(slot) or slot < 1 or slot > slotsOf(p) then return end
+	local current = occupant(p, slot)
+	if current and current.hatching then return end
+	if type(msg.id) == "string" then
+		local item = findPet(p, msg.id)
+		if not item or item.slot or item.hatching then return end
+		if current then
+			takeOut(current)
+		end
+		putIn(item, slot)
+		if item.egg then
+			notify(player, { kind = "incubating", r = item.r, seconds = (item.hatchAt :: number) - os.time() })
+		end
+	elseif current then
+		takeOut(current)
+	end
+end
+
+handlers.sell = function(player, p, msg)
+	if type(msg.id) ~= "string" then return end
+	local pet, i = findPet(p, msg.id)
+	if not pet or not i or pet.hatching then return end
+	local value = petValue(pet)
+	table.remove(p.pets, i)
+	addCoins(player, p, value)
+	notify(player, { kind = "sold", coins = value, count = 1 })
+end
+
+handlers.sellStored = function(player, p, _msg)
+	local total, count = 0, 0
+	for i = #p.pets, 1, -1 do
+		local pet = p.pets[i]
+		if not pet.slot and not pet.egg then
+			total += petValue(pet)
+			count += 1
+			table.remove(p.pets, i)
+		end
+	end
+	if count > 0 then
+		addCoins(player, p, total)
+		notify(player, { kind = "sold", coins = total, count = count })
+	end
+end
+
+handlers.autoPlace = function(player, p, _msg)
+	for _, pet in p.pets do
+		if pet.slot and not pet.egg and not pet.hatching then
+			takeOut(pet)
+		end
+	end
+	autoPlace(p)
+end
+
+handlers.upgrade = function(player, p, msg)
+	local u = type(msg.id) == "string" and Eco.UPGRADE_BY_ID[msg.id]
+	if not u then return end
+	local level = p.up[u.id] or 0
+	if level >= u.max then return end
+	local cost = Eco.upgradeCost(u.id, level)
+	if p.coins < cost then
+		notify(player, { kind = "error", text = "Te faltan monedas." })
+		return
+	end
+	p.coins -= cost
+	p.up[u.id] = level + 1
+	notify(player, { kind = "upgraded", name = u.name, level = level + 1 })
+end
+
+handlers.dome = function(player, p, _msg)
+	local nextLevel = Eco.DOME[p.dome + 1]
+	if not nextLevel then return end
+	if p.coins < nextLevel.cost then
+		notify(player, { kind = "error", text = "Te faltan monedas." })
+		return
+	end
+	p.coins -= nextLevel.cost
+	p.dome += 1
+	notify(player, { kind = "dome", level = p.dome, slots = slotsOf(p), meteors = Eco.maxMeteors(p.dome, p.up.land or 0) })
+end
+
+handlers.buy = function(player, p, msg)
+	if type(msg.key) ~= "string" then return end
+	local offer: Offer? = nil
+	for _, o in market do
+		if o.key == msg.key then
+			offer = o
+		end
+	end
+	if not offer then return end
+	if offer.stock <= 0 then
+		notify(player, { kind = "error", text = "Se agotó. Espera a que el mercado se renueve." })
+		return
+	end
+	if p.coins < offer.price then
+		notify(player, { kind = "error", text = "Te faltan monedas." })
+		return
+	end
+	if #p.pets >= Eco.MAX_PETS then
+		notify(player, { kind = "error", text = "Tu inventario está lleno. Vende algo primero." })
+		return
+	end
+	p.coins -= offer.price
+	offer.stock -= 1
+	local rarity = Rarities.byId[offer.r]
+	if offer.kind == "egg" then
+		table.insert(p.pets, { id = newId(), r = offer.r, m = rollMutation(), egg = true })
+	else
+		table.insert(p.pets, { id = newId(), r = offer.r, m = offer.m })
+		if (p.index[offer.r] or 0) == 0 then
+			p.index[offer.r] = 1
+			checkMilestones(player, p)
+		end
+	end
+	notify(player, { kind = "bought", name = if offer.kind == "egg" then "Huevo " .. rarity.name else rarity.creature, price = offer.price })
+	-- el stock cambió para todos
+	for other in profiles do
+		if other ~= player then
+			sendState(other)
+		end
+	end
+end
+
+handlers.gift = function(player, p, msg)
+	local n = tonumber(msg.n)
+	local g = n and Eco.GIFTS[n]
+	if not g or p.gifts[tostring(n)] then return end
+	if p.play < g.minutes * 60 then return end
+	p.gifts[tostring(n)] = true
+	local coins = 0
+	if g.coins then
+		coins = g.coins + math.floor(cpsOf(p) * (g.cpsSeconds or 0))
+		addCoins(player, p, coins)
+	end
+	if g.luckMinutes then
+		p.luckUntil = math.max(p.luckUntil, os.time()) + g.luckMinutes * 60
+	end
+	notify(player, { kind = "gift", coins = coins, luckMinutes = g.luckMinutes })
+end
+
+handlers.noop = function() end
+
+local HUB_CF = CFrame.lookAt(Vector3.new(0, 6, 72), Vector3.new(0, 6, 0))
+Service.HUB_CF = HUB_CF
+handlers.tp = function(player, p, msg)
+	local char = player.Character
+	if not char then return end
+	if msg.where == "home" or msg.where == "zoo" then
+		local cf = Zoo.homeCF(player)
+		if cf then
+			char:PivotTo(cf)
+		end
+	elseif msg.where == "hub" or msg.where == "arena" then
+		char:PivotTo(HUB_CF)
+	end
+end
+
+actionRemote.OnServerEvent:Connect(function(player: Player, msg: unknown)
+	local p = profiles[player]
+	local s = sessions[player]
+	if not p or not s or type(msg) ~= "table" then
+		return
+	end
+	local now = os.clock()
+	s.actionBudget = math.min(8, s.actionBudget + (now - s.lastAction) * 8)
+	s.lastAction = now
+	if s.actionBudget < 1 then
+		return
+	end
+	s.actionBudget -= 1
+	local m = msg :: any
+	local h = type(m.a) == "string" and handlers[m.a]
+	if not h then
+		return
+	end
+	h(player, p, m)
+	refreshZoo(player)
+	syncAll(player)
+end)
+
+-- ===== Entrada y salida de jugadores =====
+local function onPlayerAdded(player: Player)
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	for _, n in { "Monedas", "Especies", "Capturas" } do
+		local v = Instance.new("IntValue")
+		v.Name = n
+		v.Parent = stats
+	end
+	stats.Parent = player
+	local index = Instance.new("Folder")
+	index.Name = "Index"
+	for _, r in Rarities.list do
+		local v = Instance.new("IntValue")
+		v.Name = r.id
+		v.Parent = index
+	end
+	index.Parent = player
+
+	local p = loadProfile(player)
+	if not player.Parent then
+		return
+	end
+	if p.day ~= today() then
+		p.day = today()
+		p.play = 0
+		p.gifts = {}
+	end
+	-- ningún objeto fuera de los espacios disponibles
+	for _, pet in p.pets do
+		if pet.slot and pet.slot > slotsOf(p) then
+			takeOut(pet)
+		end
+	end
+	profiles[player] = p
+	sessions[player] = {
+		waveStart = os.time(), waveCaptures = 0, waveCoins = 0, waveBest = 0,
+		lastAction = os.clock(), actionBudget = 8, dirtyState = false,
+	}
+	;(stats :: any).Capturas.Value = p.captures
+	Zoo.assign(player)
+	refreshZoo(player)
+	syncAll(player)
+	local function onCharacter(char: Model)
+		task.wait(0.15)
+		local cf = Zoo.homeCF(player)
+		if cf and char.Parent then
+			char:PivotTo(cf)
+		end
+		task.wait(0.2)
+		-- la mochila se reinicia al reaparecer: devolver huevos y mascotas
+		if profiles[player] then
+			applyAttributes(player, p)
+			syncTools(player)
+		end
+	end
+	player.CharacterAdded:Connect(onCharacter)
+	if player.Character then
+		task.spawn(onCharacter, player.Character)
+	end
+	player:SetAttribute("NoSave", not storeWorks)
+
+	if p.last > 0 then
+		local away = math.min(os.time() - p.last, Eco.OFFLINE_CAP)
+		local earned = math.floor(cpsOf(p) * away)
+		if away > 60 and earned > 0 then
+			addCoins(player, p, earned)
+			task.delay(3, function()
+				if player.Parent then
+					notify(player, { kind = "offline", coins = earned, seconds = away })
+				end
+			end)
+		end
+	end
+	p.last = os.time()
+end
+
+local function onPlayerRemoving(player: Player)
+	saveProfile(player, true)
+	profiles[player] = nil
+	sessions[player] = nil
+	toolsOf[player] = nil
+	Zoo.release(player)
+end
+
+-- ===== Ciclo de 1 segundo =====
+local function tick()
+	local now = os.time()
+	if now >= marketAt then
+		restockMarket()
+		for player in profiles do
+			sendState(player)
+			notify(player, { kind = "market" })
+		end
+	end
+	for player, p in profiles do
+		local s = sessions[player]
+		if not s then
+			continue
+		end
+		local cps = cpsOf(p)
+		if cps > 0 then
+			addCoins(player, p, cps)
+			s.waveCoins += cps
+		end
+		p.play += 1
+		for _, item in p.pets do
+			if item.egg and item.slot and item.hatchAt and now >= item.hatchAt then
+				hatchEgg(player, p, item)
+			end
+		end
+		for i, g in Eco.GIFTS do
+			if p.play == g.minutes * 60 and not p.gifts[tostring(i)] then
+				notify(player, { kind = "giftReady", n = i })
+				sendState(player)
+			end
+		end
+		if now - s.waveStart >= Eco.WAVE_SECONDS then
+			local species = speciesOf(p)
+			local nextGoal: string? = nil
+			for _, ms in Eco.MILESTONES do
+				if species < ms.species then
+					nextGoal = string.format("Descubre %d especies (%d/%d) para «%s»", ms.species, species, ms.species, ms.title)
+					break
+				end
+			end
+			notify(player, {
+				kind = "wave", captures = s.waveCaptures, coins = s.waveCoins,
+				best = if s.waveBest > 0 then Rarities.list[s.waveBest].id else nil, goal = nextGoal,
+			})
+			s.waveStart = now
+			s.waveCaptures, s.waveCoins, s.waveBest = 0, 0, 0
+			sendState(player)
+		end
+	end
+end
+
+local started = false
+function Service.start()
+	if started then
+		return
+	end
+	started = true
+	Zoo.build()
+	restockMarket()
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, pl in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, pl)
+	end
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			tick()
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(120)
+			for player in profiles do
+				task.spawn(saveProfile, player, false)
+			end
+		end
+	end)
+	if game:GetService("RunService"):IsStudio() then
+		local dbg = Instance.new("BindableFunction")
+		dbg.Name = "DebugEconomy"
+		dbg.OnInvoke = function(cmd: string, player: Player, arg: any)
+			local p = profiles[player]
+			if not p then
+				return "sin perfil"
+			end
+			if cmd == "capture" or cmd == "egg" then
+				return Service.giveEgg(player, arg)
+			elseif cmd == "pet" then
+				table.insert(p.pets, { id = newId(), r = arg, m = nil })
+				p.index[arg] = math.max(1, p.index[arg] or 0)
+				autoPlace(p)
+				refreshZoo(player)
+				syncAll(player)
+				return "ok"
+			elseif cmd == "hatchAll" then
+				for _, item in p.pets do
+					if item.egg and item.slot then
+						item.hatchAt = os.time()
+					end
+				end
+				return "ok"
+			elseif cmd == "restock" then
+				marketAt = 0
+				return "ok"
+			elseif cmd == "coins" then
+				addCoins(player, p, arg)
+				syncAll(player)
+				return p.coins
+			elseif cmd == "play" then
+				p.play = arg
+				sendState(player)
+				return p.play
+			elseif cmd == "wave" then
+				local s = sessions[player]
+				s.waveStart = os.time() - Eco.WAVE_SECONDS
+				return "ok"
+			elseif cmd == "offline" then
+				notify(player, { kind = "offline", coins = arg, seconds = 3600 })
+				return "ok"
+			elseif cmd == "get" then
+				local eggs, stored, placed = 0, 0, 0
+				for _, it in p.pets do
+					if it.egg then eggs += 1 end
+					if it.slot then placed += 1 else stored += 1 end
+				end
+				return { coins = p.coins, items = #p.pets, eggs = eggs, placed = placed, stored = stored, slots = slotsOf(p), dome = p.dome, luck = luckOf(p), cps = cpsOf(p), up = p.up, market = #market }
+			end
+			return "?"
+		end
+		dbg.Parent = game:GetService("ServerStorage")
+	end
+	game:BindToClose(function()
+		local pending = 0
+		for player in profiles do
+			pending += 1
+			task.spawn(function()
+				saveProfile(player, true)
+				pending -= 1
+			end)
+		end
+		local t0 = os.clock()
+		while pending > 0 and os.clock() - t0 < 25 do
+			task.wait(0.2)
+		end
+	end)
+end
+
+return Service
