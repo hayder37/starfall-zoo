@@ -42,6 +42,7 @@ type Profile = {
 	luckUntil: number,
 	weapons: { [string]: boolean },
 	weapon: string,
+	tut: number,
 }
 type Session = {
 	waveStart: number,
@@ -90,7 +91,7 @@ local function defaultProfile(): Profile
 	return {
 		v = 1, coins = 0, total = 0, pets = {}, index = index, captures = 0,
 		up = { power = 0, damage = 0, reload = 0, luck = 0, speed = 0, bag = 0 }, slots = 0, dome = 1,
-		weapons = { scrap = true }, weapon = "scrap",
+		weapons = { scrap = true }, weapon = "scrap", tut = 1,
 		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0,
 	}
 end
@@ -99,6 +100,10 @@ local function reconcile(data: any): Profile
 	local d = defaultProfile()
 	if type(data) ~= "table" then
 		return d
+	end
+	if data.tut == nil then
+		-- jugadores que ya habían jugado no necesitan el tutorial
+		data.tut = if (data.captures or 0) > 0 then #Eco.TUTORIAL + 1 else 1
 	end
 	for k, v in d :: any do
 		if data[k] == nil then
@@ -534,6 +539,7 @@ local function sendState(player: Player)
 		incs = incsOf(p),
 		weapons = p.weapons,
 		weapon = p.weapon,
+		tut = p.tut,
 	})
 end
 
@@ -645,6 +651,24 @@ local function autoPlace(p: Profile)
 	end
 end
 
+-- ===== Tutorial =====
+local function tutorialStep(player: Player, p: Profile, step: number)
+	if p.tut ~= step then
+		return
+	end
+	local t = Eco.TUTORIAL[step]
+	if not t then
+		return
+	end
+	p.tut = step + 1
+	addCoins(player, p, t.coins)
+	if t.egg then
+		table.insert(p.pets, { id = newId(), r = t.egg, m = rollMutation(), egg = true })
+	end
+	notify(player, { kind = "tut", done = step, coins = t.coins, egg = t.egg, finished = p.tut > #Eco.TUTORIAL })
+	task.defer(syncAll, player)
+end
+
 -- ===== API para MeteorService =====
 function Service.isReady(player: Player): boolean
 	return profiles[player] ~= nil
@@ -689,6 +713,7 @@ function Service.giveEgg(player: Player, rarityId: string): boolean
 	checkMilestones(player, p)
 	notify(player, { kind = "egg", r = rarityId, sold = sold, first = p.captures <= 2 })
 	syncAll(player)
+	tutorialStep(player, p, 1)
 	return true
 end
 -- compatibilidad
@@ -748,6 +773,7 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 		end
 		item.hatching = nil
 		notify(player, { kind = "hatched", r = r.id, m = item.m, toBag = item.slot == nil })
+		tutorialStep(player, p, 3)
 		refreshZoo(player)
 		syncAll(player)
 	end)
@@ -768,6 +794,7 @@ handlers.place = function(player, p, msg)
 	putIn(pet, s)
 	if pet.egg then
 		notify(player, { kind = "incubating", r = pet.r, seconds = (pet.hatchAt :: number) - os.time() })
+		tutorialStep(player, p, 2)
 	end
 end
 
@@ -803,6 +830,7 @@ handlers.slotSet = function(player, p, msg)
 		putIn(item, slot)
 		if item.egg then
 			notify(player, { kind = "incubating", r = item.r, seconds = (item.hatchAt :: number) - os.time() })
+			tutorialStep(player, p, 2)
 		end
 	elseif current then
 		if bagCount(p) >= bagCap(p) then
@@ -834,6 +862,7 @@ handlers.buyWeapon = function(player, p, msg)
 	p.weapons[w.id] = true
 	p.weapon = w.id
 	notify(player, { kind = "weapon", name = w.name, bought = true })
+	tutorialStep(player, p, 5)
 end
 
 handlers.sell = function(player, p, msg)
@@ -884,6 +913,7 @@ handlers.upgrade = function(player, p, msg)
 	p.coins -= cost
 	p.up[u.id] = level + 1
 	notify(player, { kind = "upgraded", name = u.name, level = level + 1 })
+	tutorialStep(player, p, 4)
 end
 
 handlers.dome = function(player, p, _msg)
@@ -895,7 +925,8 @@ handlers.dome = function(player, p, _msg)
 	end
 	p.coins -= nextLevel.cost
 	p.dome += 1
-	notify(player, { kind = "dome", level = p.dome, slots = slotsOf(p), meteors = Eco.maxMeteors(p.dome, p.up.land or 0) })
+	notify(player, { kind = "dome", level = p.dome, slots = slotsOf(p), meteors = Eco.maxMeteors(p.dome) })
+	tutorialStep(player, p, 6)
 end
 
 handlers.buy = function(player, p, msg)
@@ -1186,6 +1217,10 @@ function Service.start()
 					end
 				end
 				return "ok"
+			elseif cmd == "tut" then
+				p.tut = arg
+				sendState(player)
+				return p.tut
 			elseif cmd == "restock" then
 				marketAt = 0
 				return "ok"

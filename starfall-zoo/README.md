@@ -29,8 +29,9 @@ src/
     Modules/EconomyService.luau  Perfiles (DataStore con candado de sesión), inventario (huevos y mascotas como Tools
                                  en la mochila), incubación y nacimiento, mejoras, cúpula, mercado rotativo, regalos,
                                  oleadas, metas, ganancias offline, acciones del cliente
-    Modules/Zoo.luau             Corrales: césped, valla de bloques, casita-cúpula con incubadoras, decoración por
-                                 nivel, mascotas sueltas; isWild() define la zona salvaje donde caen meteoritos
+    Modules/Zoo.luau             Corrales: césped, valla, cúpula de cristal con estructura (Zoo.buildDome, también
+                                 usada para la base central), plataforma de incubadoras, decoración por nivel,
+                                 mascotas sueltas, bandas que se ajustan al corral; isWild() = zona de meteoritos
     Weapons/<id>                 Las 6 armas (Tools de bloques); EconomyService.syncWeapon cambia la del jugador
     DevTools/RigBuilder.luau     Herramienta de desarrollo para armar los rigs por piezas de las criaturas
   StarterPack/Rompeestrellas/    Tool del arma (ToolClient: apuntar y disparar)
@@ -40,6 +41,8 @@ src/
     InventoryClient.client.luau  Poner/quitar huevos y mascotas en los pedestales (ProximityPrompt y clic), abrir mercado
     ZooClient.client.luau        Mascotas que caminan libres por el corral, huevos con cuenta regresiva, holograma
     UiStyle.client.luau          Interfaz más pequeña según la pantalla, menú izquierdo ordenado y de colores
+    TutorialClient.client.luau   Tutorial de 6 pasos: tarjeta, línea guía al objetivo y botón que parpadea
+    SkyFollow.client.luau        El cielo (workspace.Space: nebulosas en SurfaceGui y planetas) sigue a la cámara
     GameClient.client.luau       Efectos de meteoritos, disparo, revelación, anuncios, panel de probabilidades
     FirstPerson.client.luau      Primera persona: arma en pantalla (viewmodel) y mira
     PetFx/init.client.luau       Nacimiento de criaturas, Índice animado
@@ -59,6 +62,11 @@ default.project.json   Mapa para Rojo
    manda `slotSet` (incubadora, campo `inc`) y `EconomyService` le pone `hatchAt`. Las mascotas usan `slot` (corral).
 5. En `tick()` (cada 1 s) los huevos con `hatchAt` vencido llaman `hatchEgg`: `HatchFx` a todos los clientes
    (PetFx/PetChoreo en el pedestal) y, al terminar la animación, la mascota produce monedas.
+
+## Tutorial
+
+`Economy.TUTORIAL` define 6 pasos con premio (monedas y huevos). El perfil guarda `tut`; `EconomyService.tutorialStep`
+avanza cuando ocurre cada acción (romper meteorito, incubar, nacer, mejorar, comprar arma, agrandar corral).
 
 ## Remotes (`ReplicatedStorage.Remotes`)
 

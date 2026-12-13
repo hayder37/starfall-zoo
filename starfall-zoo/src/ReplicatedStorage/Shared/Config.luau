@@ -18,7 +18,7 @@ return {
 	CRATER_RESTORE_AFTER = 8, -- segundos hasta que el cráter se rellena
 
 	-- Aparición
-	SPAWN_INTERVAL = 4, -- segundos entre meteoritos con 1 jugador (baja con más jugadores)
+	SPAWN_INTERVAL = 1.5, -- segundos entre meteoritos con 1 jugador (baja con más jugadores)
 	MAX_METEORS_BASE = 4,
 	MAX_METEORS_PER_PLAYER = 2,
 	NEAR_PLAYER_CHANCE = 0.7, -- probabilidad de que caiga cerca de un jugador

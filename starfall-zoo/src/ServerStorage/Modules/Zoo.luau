@@ -12,7 +12,7 @@ local LANDS = 8
 local RING = 320 -- distancia del centro del mapa a cada corral (más cerca de la base)
 Zoo.RING = RING
 Zoo.LANDS = LANDS
-Zoo.HOUSE_R = 9
+Zoo.HOUSE_R = 10
 local PET_HEIGHT = 4.4
 local FLYERS = { Celestial = true, Cosmic = true, Singular = true }
 
@@ -35,6 +35,7 @@ type Land = {
 	petsFolder: Folder,
 	sign: TextLabel,
 	sub: TextLabel,
+	signPart: BasePart,
 	owner: Player?,
 	pads: { CFrame },
 }
@@ -129,7 +130,7 @@ local function buildFence(l: Land)
 			local mid = (p + q) / 2
 			local len = (q - p).Magnitude
 			for _, y in { 1.1, 2.4 } do
-				block(f, CFrame.lookAt(mid + Vector3.new(0, y, 0), q + Vector3.new(0, y, 0)), Vector3.new(0.35, 0.45, len), Color3.fromRGB(235, 225, 255))
+				block(f, CFrame.lookAt(mid + Vector3.new(0, y, 0), q + Vector3.new(0, y, 0)), Vector3.new(0.35, 0.45, math.max(0.5, len - 0.95)), Color3.fromRGB(235, 225, 255))
 			end
 		end
 	end
@@ -143,26 +144,152 @@ local function buildFence(l: Land)
 	top.Name = "GateTop"
 end
 
--- ===== Casita-cúpula con incubadoras =====
+-- ===== Plataforma central de incubadoras =====
 local function buildHouse(l: Land)
 	local h = l.house
 	h:ClearAllChildren()
 	local c = l.center
-	local r = Zoo.HOUSE_R
-	cyl(h, c + Vector3.new(0, 0.5, 0), 1, r * 2 + 1, Color3.fromRGB(240, 235, 255), nil, true)
-	local dome = part({
-		Name = "HouseDome", Shape = Enum.PartType.Ball, Size = Vector3.one * r * 2, CFrame = CFrame.new(c + Vector3.new(0, 0.6, 0)),
-		Color = Color3.fromRGB(170, 220, 255), Material = Enum.Material.Glass, Transparency = 0.55, CastShadow = false,
-	})
-	dome.Parent = h
-	-- puerta
-	local door = c + l.toHub * (r - 0.2)
-	block(h, CFrame.lookAt(door + Vector3.new(0, 3, 0), door + Vector3.new(0, 3, 0) + l.toHub), Vector3.new(4.4, 6, 0.6), Color3.fromRGB(255, 170, 90))
-	-- antena con luz
-	block(h, CFrame.new(c + Vector3.new(0, r + 1.6, 0)), Vector3.new(0.4, 3, 0.4), Color3.fromRGB(200, 200, 220))
-	local bulb = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 1.2, CFrame = CFrame.new(c + Vector3.new(0, r + 3.4, 0)), Color = Color3.fromRGB(255, 120, 170), Material = Enum.Material.Neon })
+	cyl(h, c + Vector3.new(0, 0.35, 0), 0.7, Zoo.HOUSE_R * 2, Color3.fromRGB(245, 240, 255), nil, true)
+	cyl(h, c + Vector3.new(0, 0.8, 0), 0.12, Zoo.HOUSE_R * 2 - 1.5, Color3.fromRGB(200, 185, 255))
+	block(h, CFrame.new(c + Vector3.new(0, 2.2, 0)), Vector3.new(0.8, 3.4, 0.8), Color3.fromRGB(220, 220, 240))
+	local bulb = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 1.6, CFrame = CFrame.new(c + Vector3.new(0, 4.3, 0)), Color = Color3.fromRGB(255, 150, 200), Material = Enum.Material.Neon })
 	bulb.Parent = h
-	light(bulb, bulb.Color, 16, 1)
+	light(bulb, bulb.Color, 18, 1.2)
+end
+
+-- ===== Cúpula de cristal con estructura (corrales y base central) =====
+function Zoo.buildDome(parent: Instance, c: Vector3, R: number, gaps: { number }?, frameColor: Color3?)
+	local frame = frameColor or Color3.fromRGB(235, 240, 255)
+	local glass = part({
+		Name = "Glass", Shape = Enum.PartType.Ball, Size = Vector3.one * R * 2, CFrame = CFrame.new(c),
+		Color = Color3.fromRGB(190, 230, 255), Material = Enum.Material.SmoothPlastic, Transparency = 0.7, Reflectance = 0.3,
+		CanQuery = false, CastShadow = false,
+	})
+	glass.Parent = parent
+	local thick = math.clamp(R * 0.022, 0.7, 2.2)
+	local function seg(p: Vector3, q: Vector3, t: number?)
+		local tt = t or thick
+		local p2 = block(parent, CFrame.lookAt((p + q) / 2, q), Vector3.new(tt, tt, (q - p).Magnitude + tt * 0.6), frame)
+		p2.CanQuery = false
+		return p2
+	end
+	local function onDome(a: number, phi: number): Vector3
+		return c + Vector3.new(math.cos(a) * math.cos(phi) * R, math.sin(phi) * R, math.sin(a) * math.cos(phi) * R)
+	end
+	for k = 0, 11 do
+		local a = k / 12 * math.pi * 2
+		for j = 0, 8 do
+			seg(onDome(a, j / 9 * (math.pi / 2) * 0.93), onDome(a, (j + 1) / 9 * (math.pi / 2) * 0.93))
+		end
+	end
+	for _, phi in { 0.32, 0.72, 1.1 } do
+		for k = 0, 31 do
+			seg(onDome(k / 32 * math.pi * 2, phi), onDome((k + 1) / 32 * math.pi * 2, phi), thick * 0.75)
+		end
+	end
+	local top = part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(thick * 1.4, R * 0.24, R * 0.24), CFrame = CFrame.new(c + Vector3.new(0, R * 0.995, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = frame, CanQuery = false })
+	top.Parent = parent
+	local n = 48
+	for k = 0, n - 1 do
+		local a = (k + 0.5) / n * math.pi * 2
+		local skip = false
+		for _, g in gaps or {} do
+			if math.abs(((a - g + math.pi) % (2 * math.pi)) - math.pi) < 9 / R then
+				skip = true
+			end
+		end
+		if not skip then
+			local p = c + Vector3.new(math.cos(a) * R, 0.8, math.sin(a) * R)
+			local b = block(parent, CFrame.new(p) * CFrame.Angles(0, -a + math.pi / 2, 0), Vector3.new(2 * math.pi * R / n + 0.4, 1.6, thick * 1.6), Color3.fromRGB(110, 115, 160))
+			b.CanQuery = false
+		end
+	end
+	return glass
+end
+
+local function buildDomeFor(l: Land)
+	local f = l.model:FindFirstChild("Dome")
+	if f then f:Destroy() end
+	local folder = Instance.new("Folder")
+	folder.Name = "Dome"
+	folder.Parent = l.model
+	local R = Economy.corralRadius(l.dome) + 2
+	Zoo.buildDome(folder, l.center - Vector3.new(0, 0.3, 0), R, { math.atan2(l.toHub.Z, l.toHub.X) })
+end
+
+-- ===== Banda transportadora desde la base central hasta la entrada del corral =====
+local function buildBelt(l: Land)
+	local hub = workspace:FindFirstChild("Hub")
+	if not hub then return end
+	local belts = hub:FindFirstChild("Belts")
+	if not belts then
+		belts = Instance.new("Folder")
+		belts.Name = "Belts"
+		belts.Parent = hub
+	end
+	local old = belts:FindFirstChild("Belt" .. l.index)
+	local label = old and old:FindFirstChild("Label", true) :: TextLabel?
+	local text = if label then label.Text elseif l.owner then "Corral de " .. l.owner.DisplayName else "Corral libre"
+	if old then old:Destroy() end
+	local G = 1.9
+	local R0 = 101
+	local R1 = RING - Economy.corralRadius(l.dome) - 4
+	local dir = -l.toHub
+	local side = dir:Cross(Vector3.yAxis)
+	local belt = Instance.new("Model")
+	belt.Name = "Belt" .. l.index
+	belt.Parent = belts
+	local len = R1 - R0
+	local mid = dir * ((R0 + R1) / 2)
+	local TOP = G + 0.95
+	for _, lane in { { off = 3.4, v = 1, name = "Ida", col = Color3.fromRGB(70, 160, 230) }, { off = -3.4, v = -1, name = "Vuelta", col = Color3.fromRGB(240, 150, 70) } } do
+		local cpos = mid + side * lane.off + Vector3.new(0, TOP - 0.5, 0)
+		local p = part({ Name = lane.name, Size = Vector3.new(6, 1, len), CFrame = CFrame.lookAt(cpos, cpos + dir), Color = Color3.fromRGB(60, 62, 90), CanCollide = true })
+		p.AssemblyLinearVelocity = dir * 60 * lane.v
+		p.Parent = belt
+		local fwd = dir * lane.v
+		for k = 0, math.floor(len / 10) - 1 do
+			local cc = dir * (R0 + 5 + k * 10) + side * lane.off + Vector3.new(0, TOP + 0.03, 0)
+			for _, sgn in { -1, 1 } do
+				local arm = cc + side * sgn * 0.8 - fwd * 0.8
+				local ar = part({ Name = "Arrow", Size = Vector3.new(0.35, 0.06, 2.2), CFrame = CFrame.lookAt(arm, arm + (fwd - side * sgn).Unit), Color = lane.col, CanQuery = false, CastShadow = false })
+				ar.Parent = belt
+			end
+		end
+	end
+	for _, off in { -6.7, 0, 6.7 } do
+		local cpos = mid + side * off + Vector3.new(0, TOP + 0.2, 0)
+		block(belt, CFrame.lookAt(cpos, cpos + dir), Vector3.new(0.3, 0.4, len), Color3.fromRGB(190, 170, 255), nil, off ~= 0)
+	end
+	for _, r in { R0 + 1.5, R1 - 1.5 } do
+		local cpos = dir * r + Vector3.new(0, G + 0.55, 0)
+		block(belt, CFrame.lookAt(cpos, cpos + dir), Vector3.new(13.4, 0.5, 3), Color3.fromRGB(200, 200, 220), nil, true)
+	end
+	local arch = Instance.new("Model")
+	arch.Name = "Arch" .. l.index
+	arch.Parent = belt
+	local ac = dir * 106
+	for _, sgn in { -1, 1 } do
+		block(arch, CFrame.new(ac + side * sgn * 8 + Vector3.new(0, G + 6, 0)), Vector3.new(1.2, 12, 1.2), Color3.fromRGB(255, 255, 255), nil, true)
+	end
+	local beam = block(arch, CFrame.new(ac + Vector3.new(0, G + 12.4, 0)) * CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation, Vector3.new(17.2, 1.4, 1.4), Color3.fromHSV((l.index / 8) % 1, 0.45, 1))
+	beam.Name = "Beam"
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(220, 38)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 3, 0)
+	bb.LightInfluence = 0
+	bb.MaxDistance = 160
+	local t = Instance.new("TextLabel")
+	t.Name = "Label"
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.FredokaOne
+	t.TextScaled = true
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextStrokeTransparency = 0.2
+	t.Text = text
+	t.Parent = bb
+	bb.Parent = beam
 end
 
 -- ===== Decoración por nivel (árboles de bloques, flores, faroles, rocas) =====
@@ -231,7 +358,7 @@ local function buildDecor(l: Land)
 	local gate = c + l.toHub * R
 	local path = (gate + c + l.toHub * Zoo.HOUSE_R) / 2
 	local len = R - Zoo.HOUSE_R
-	block(f, CFrame.lookAt(path + Vector3.new(0, 0.32, 0), gate + Vector3.new(0, 0.32, 0)), Vector3.new(5, 0.12, len), Color3.fromRGB(245, 225, 200))
+	block(f, CFrame.lookAt(path + Vector3.new(0, 0.12, 0), gate + Vector3.new(0, 0.12, 0)), Vector3.new(5, 0.2, len - 1), Color3.fromRGB(245, 225, 200))
 	if l.dome >= 4 then
 		-- estanque
 		local pond = spot(20)
@@ -248,9 +375,12 @@ end
 local function shape(l: Land)
 	local R = Economy.corralRadius(l.dome)
 	l.ground.Size = Vector3.new(0.6, R * 2 + 3, R * 2 + 3)
-	l.ground.CFrame = disc(l.center - Vector3.new(0, 0.3, 0) + Vector3.new(0, 0.3, 0) - Vector3.new(0, 0.29, 0))
+	l.ground.CFrame = disc(l.center - Vector3.new(0, 0.29, 0))
+	l.signPart.CFrame = CFrame.new(l.center + Vector3.new(0, R + 8, 0))
 	buildFence(l)
 	buildDecor(l)
+	buildDomeFor(l)
+	buildBelt(l)
 end
 
 local function hubArch(l: Land): TextLabel?
@@ -266,6 +396,9 @@ function Zoo.build()
 	end
 	local folder = Instance.new("Folder")
 	folder.Name = "Zoos"
+	local hub = workspace:FindFirstChild("Hub")
+	local oldBelts = hub and hub:FindFirstChild("Belts")
+	if oldBelts then oldBelts:ClearAllChildren() end
 	for i = 1, LANDS do
 		local cc = Zoo.centerOf(i)
 		local center = Vector3.new(cc.X, Zoo.groundY(cc.X, cc.Z) + 0.3, cc.Z)
@@ -308,7 +441,7 @@ function Zoo.build()
 		local l: Land = {
 			index = i, model = model, center = center, toHub = Vector3.new(-cc.X, 0, -cc.Z).Unit, dome = 1, incs = 0,
 			ground = ground, decor = sub_("Decor"), fence = sub_("Fence"), house = sub_("House"),
-			padsFolder = sub_("Pads"), petsFolder = sub_("Pets"), sign = title, sub = sub, owner = nil, pads = {},
+			padsFolder = sub_("Pads"), petsFolder = sub_("Pets"), sign = title, sub = sub, signPart = signPart, owner = nil, pads = {},
 		}
 		model:SetAttribute("Center", center)
 		model:SetAttribute("Radius", Economy.corralRadius(1))
@@ -320,18 +453,14 @@ function Zoo.build()
 	folder.Parent = workspace
 end
 
--- incubadoras en arco frente a la casa
+-- incubadoras en círculo sobre la plataforma central
 local function incPositions(l: Land, count: number): { CFrame }
 	local list = {}
-	local side = l.toHub:Cross(Vector3.yAxis)
+	local hubA = math.atan2(l.toHub.Z, l.toHub.X)
 	for k = 1, count do
-		local off = (k - (count + 1) / 2) * 5.5
-		local p = l.center + l.toHub * (Zoo.HOUSE_R + 4.5) + side * off + Vector3.new(0, 0.6, 0)
-		-- empujar las de los lados para que no tapen la puerta
-		if math.abs(off) < 3 then
-			p += side * (if off >= 0 then 3 else -3)
-		end
-		table.insert(list, CFrame.lookAt(p, p + l.toHub))
+		local a = hubA + (k - 0.5) / count * math.pi * 2
+		local p = l.center + Vector3.new(math.cos(a) * (Zoo.HOUSE_R - 3), 0.75, math.sin(a) * (Zoo.HOUSE_R - 3))
+		table.insert(list, CFrame.lookAt(p, Vector3.new(l.center.X, p.Y, l.center.Z)))
 	end
 	return list
 end
@@ -454,13 +583,15 @@ end
 
 local function buildEgg(rarity: Rarities.Rarity, padCF: CFrame, hatchAt: number): Model
 	local m = Instance.new("Model")
-	local template = ReplicatedStorage.Assets:FindFirstChild("Egg")
-	local height = 2.4 + rarity.tier * 0.1
+	local eggs = ReplicatedStorage.Assets:FindFirstChild("Eggs")
+	local own = eggs and eggs:FindFirstChild(rarity.id)
+	local template = own or ReplicatedStorage.Assets:FindFirstChild("Egg")
+	local height = 2.2 + rarity.tier * 0.08
 	local egg: BasePart
 	if template and template:IsA("BasePart") then
 		egg = template:Clone()
 		egg.Size = template.Size * (height / template.Size.Y)
-		egg.Color = rarity.color
+		if not own then egg.Color = rarity.color end
 	else
 		egg = part({ Shape = Enum.PartType.Ball, Size = Vector3.new(height * 0.75, height, height * 0.75), Color = rarity.color })
 	end
@@ -532,9 +663,9 @@ function Zoo.render(player: Player, items: { any }, slots: number, cps: number, 
 		local it = byInc[s]
 		local rarity = it and Rarities.byId[it.r]
 		local color = if rarity then rarity.color else Color3.fromRGB(190, 170, 255)
-		local base = cyl(l.padsFolder, cf.Position - Vector3.new(0, 0.1, 0), 1, 4.4, Color3.fromRGB(240, 235, 255), nil, true)
+		local base = cyl(l.padsFolder, cf.Position + Vector3.new(0, 0.1, 0), 0.6, 3.6, Color3.fromRGB(255, 255, 255), nil, true)
 		base.Name = "Pedestal"
-		local top = cyl(l.padsFolder, cf.Position + Vector3.new(0, 0.45, 0), 0.12, 3.6, color, Enum.Material.Neon)
+		local top = cyl(l.padsFolder, cf.Position + Vector3.new(0, 0.45, 0), 0.1, 3, color, Enum.Material.Neon)
 		top.Name = "Pad"
 		top.Transparency = if rarity then 0.25 else 0.6
 		top.CanQuery = true
@@ -561,7 +692,7 @@ function Zoo.homeCF(player: Player): CFrame?
 	if not l then
 		return nil
 	end
-	local spot = l.center + l.toHub * (Zoo.HOUSE_R + 11) + Vector3.new(0, 4, 0)
+	local spot = l.center + l.toHub * (Zoo.HOUSE_R + 8) + Vector3.new(0, 4, 0)
 	return CFrame.lookAt(spot, Vector3.new(l.center.X, spot.Y, l.center.Z))
 end
 

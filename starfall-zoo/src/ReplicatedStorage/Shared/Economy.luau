@@ -105,8 +105,18 @@ function Economy.incubators(dome: number): number
 end
 -- meteoritos propios a la vez (caen fuera de los terrenos, cerca de ti)
 function Economy.maxMeteors(dome: number, _extra: number?): number
-	return 3 + math.floor((dome - 1) / 2)
+	return 6 + (dome - 1)
 end
+
+-- Tutorial para jugadores nuevos (cada paso da un premio)
+Economy.TUTORIAL = {
+	{ text = "Sal de la base y rompe un meteorito con tu arma", coins = 150 },
+	{ text = "Ve a tu corral y pon el huevo en una incubadora", coins = 250 },
+	{ text = "Espera a que nazca tu primera mascota", coins = 400, egg = "Rare" },
+	{ text = "Compra una mejora en el botón Mejoras", coins = 800 },
+	{ text = "Compra la Pistola Lunar en la Armería Estelar (centro)", coins = 3000 },
+	{ text = "Agranda tu corral (Mascotas → Agrandar corral)", coins = 10000, egg = "Epic" },
+}
 Economy.MAX_ITEMS = 200 -- tope de seguridad del inventario total
 
 -- Huevos: segundos de incubación, por nivel de rareza
