@@ -729,7 +729,7 @@ function Zoo.isWild(pos: Vector3, margin: number?): boolean
 		-- banda transportadora hacia este corral
 		local dir = -l.toHub
 		local along = flat:Dot(dir)
-		if along > 90 and along < RING and (flat - dir * along).Magnitude < 10 + m then
+		if along > 90 and along < RING and (flat - dir * along).Magnitude < 14 + m then
 			return false
 		end
 	end

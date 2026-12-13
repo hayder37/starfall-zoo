@@ -1115,7 +1115,7 @@ local function candidateFor(owner: Player): Vector3?
 		local dist = rng:NextNumber(Config.NEAR_MIN * 0.8, Config.NEAR_MAX)
 		local p = root.Position + Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
 		local pos = Vector3.new(p.X, 0, p.Z)
-		if Economy.isWild(pos, 8) and isFree(pos) then
+		if Economy.isWild(pos, 34) and isFree(pos) then
 			return pos
 		end
 	end
