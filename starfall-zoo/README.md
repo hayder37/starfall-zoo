@@ -1,10 +1,12 @@
 # Starfall Zoo
 
-Juego de Roblox (place id 132792031154803, lugar "zoológico", Team Create). En la Luna caen meteoritos
-en el terreno privado de cada jugador; al romperlos con el arma **Rompeestrellas** sale un **huevo** que va a la
-mochila. El huevo se incuba en un pedestal de la **cúpula** del jugador, nace una criatura con una animación propia
-de su rareza y produce monedas por segundo. Con las monedas se compran mejoras, se agranda la cúpula y se compra o
-vende en el **Mercado Estelar** de la base central.
+Juego de Roblox (place id 132792031154803, lugar "zoológico", Team Create), estilo cúbico tipo Roblox. En la
+Luna caen meteoritos en la **zona salvaje** (fuera de los corrales y de la base central), cerca de cada jugador,
+con su suerte, y solo él puede romperlos. Al romperlos con el arma sale un **huevo** que va a la **mochila**
+(capacidad mejorable). En su **corral** el jugador lo pone en una **incubadora**; nace una criatura cúbica con una
+animación propia y luego **camina libre** por el corral produciendo monedas. Con las monedas se compran mejoras,
+se agranda el corral y, en la base central, se compran **armas** (Armería Estelar, en orden: Chatarra → Lunar →
+Nebular → Cometa → Supernova → Galáctico) y **huevos** (Tienda de Huevos, se renueva cada 5 min).
 
 Todo el código está en Luau. El servidor es la única autoridad: los clientes solo piden acciones por remotes y el
 servidor las valida.
@@ -27,15 +29,17 @@ src/
     Modules/EconomyService.luau  Perfiles (DataStore con candado de sesión), inventario (huevos y mascotas como Tools
                                  en la mochila), incubación y nacimiento, mejoras, cúpula, mercado rotativo, regalos,
                                  oleadas, metas, ganancias offline, acciones del cliente
-    Modules/Zoo.luau             Terrenos privados: cúpula por niveles con decoración, valla de energía del borde,
-                                 pedestales, huevos incubando y mascotas colocadas, punto de aparición
+    Modules/Zoo.luau             Corrales: césped, valla de bloques, casita-cúpula con incubadoras, decoración por
+                                 nivel, mascotas sueltas; isWild() define la zona salvaje donde caen meteoritos
+    Weapons/<id>                 Las 6 armas (Tools de bloques); EconomyService.syncWeapon cambia la del jugador
     DevTools/RigBuilder.luau     Herramienta de desarrollo para armar los rigs por piezas de las criaturas
   StarterPack/Rompeestrellas/    Tool del arma (ToolClient: apuntar y disparar)
   StarterPlayer/StarterPlayerScripts/
     HudClient.client.luau        Interfaz: monedas, oleada, suerte, barra de metas, aviso del gigante, menú lateral,
                                  paneles Mascotas / Mejoras / Regalos / Mercado, avisos y ventanas
     InventoryClient.client.luau  Poner/quitar huevos y mascotas en los pedestales (ProximityPrompt y clic), abrir mercado
-    ZooClient.client.luau        Animación local de mascotas y huevos (cuenta regresiva) y holograma del mercado
+    ZooClient.client.luau        Mascotas que caminan libres por el corral, huevos con cuenta regresiva, holograma
+    UiStyle.client.luau          Interfaz más pequeña según la pantalla, menú izquierdo ordenado y de colores
     GameClient.client.luau       Efectos de meteoritos, disparo, revelación, anuncios, panel de probabilidades
     FirstPerson.client.luau      Primera persona: arma en pantalla (viewmodel) y mira
     PetFx/init.client.luau       Nacimiento de criaturas, Índice animado
@@ -46,13 +50,13 @@ default.project.json   Mapa para Rojo
 
 ## Flujo principal
 
-1. `MeteorService` hace caer meteoritos solo en el terreno del jugador que está en él (máximo según cúpula y mejora
-   Terreno). La rareza sale de `Rarities.roll` con la suerte del jugador (`EconomyService.luck`).
+1. `MeteorService` hace caer meteoritos cerca del jugador cuando está en la zona salvaje (`Zoo.isWild`). La rareza
+   sale de `Rarities.roll` con su suerte; la vida es `Economy.meteorHP(tier)` (común = 7 golpes con la Chatarra).
 2. El jugador dispara (`Remotes.Shoot`); el servidor valida distancia, ritmo, dueño (`OwnerId`) y resta vida.
 3. Al romperse: `eggToPlayer` anima el huevo hasta el jugador y llama `EconomyService.giveEgg` (decide la mutación,
    oculta hasta nacer). El cráter se repara a los 8 s con `pristineVoxels`.
-4. El huevo es una Tool en la mochila (`syncTools`). En la cúpula, `InventoryClient` manda `slotSet` y
-   `EconomyService` lo pone en el pedestal con `hatchAt`.
+4. El huevo es una Tool en la mochila (`syncTools`, capacidad `Economy.bagSize`). En el corral, `InventoryClient`
+   manda `slotSet` (incubadora, campo `inc`) y `EconomyService` le pone `hatchAt`. Las mascotas usan `slot` (corral).
 5. En `tick()` (cada 1 s) los huevos con `hatchAt` vencido llaman `hatchEgg`: `HatchFx` a todos los clientes
    (PetFx/PetChoreo en el pedestal) y, al terminar la animación, la mascota produce monedas.
 
@@ -60,7 +64,7 @@ default.project.json   Mapa para Rojo
 
 | Remote | Dirección | Uso |
 |---|---|---|
-| Action | cliente → servidor | `{a = ...}`: place, store, slotSet, sell, sellStored, autoPlace, upgrade, dome, buy, gift, tp, noop (8/s máx.) |
+| Action | cliente → servidor | `{a = ...}`: place, store, slotSet, sell, sellStored, autoPlace, upgrade, dome, buy, buyWeapon, gift, tp, noop (8/s máx.) |
 | State | servidor → cliente | Estado completo del jugador (inventario, mejoras, cúpula, mercado, regalos...) |
 | Notify | servidor → cliente | Avisos: egg, incubating, hatched, bought, market, milestone, gift, dome, upgraded, sold, wave, offline, giantReward, error |
 | Shoot / ShotFx | ambos | Disparo validado en servidor y efecto para todos |
@@ -71,15 +75,17 @@ default.project.json   Mapa para Rojo
 
 ## Datos del jugador (DataStore `StarfallZoo_v1`, clave `p_<UserId>`)
 
-`coins, total, pets[{id, r, m, slot?, egg?, hatchAt?, left?}], index, captures, up{power, damage, reload, luck,
-speed, land}, slots (extra por metas), dome, last, day, play, gifts, milestones, luckUntil`.
+`coins, total, pets[{id, r, m, slot?, inc?, egg?, hatchAt?, left?}], index, captures, up{power, damage, reload, luck,
+speed, bag}, slots (extra por metas), dome (nivel del corral), weapons, weapon, last, day, play, gifts, milestones, luckUntil`.
 Candado de sesión con UpdateAsync, autoguardado cada 120 s y BindToClose.
 
 ## Mundo (no está en el código, se construyó en Studio)
 
-- `workspace.Hub`: base central con cúpula de cristal, plaza, decoración, `Market` (ProximityPrompt `MarketPrompt`)
-  y `Belts` (8 bandas ida/vuelta hacia cada terreno, con arcos `ArchN`).
-- `workspace.Zoos`: lo genera `Zoo.build()` al iniciar (8 terrenos a 450 studs del centro).
+- `workspace.Hub`: base central con cúpula de cristal, plaza, `Armory` (prompt `ArmoryPrompt`), `EggShop`
+  (prompt `MarketPrompt`) y `Belts` (8 bandas ida/vuelta hacia cada corral, con arcos `ArchN`).
+- `workspace.Zoos`: lo genera `Zoo.build()` al iniciar (8 corrales a 320 studs del centro).
+- `workspace.Space`: planetas del cielo. `ReplicatedStorage.Assets.PetRigs`: las 9 criaturas cúbicas
+  (respaldo del estilo anterior en `ServerStorage.DevTools.Respaldo_Pokemon_2026-12-13`).
 - `ReplicatedStorage.Assets`: rigs de criaturas (`PetRigs`), meteoritos y huevo.
 
 ## Herramientas de prueba (solo Studio)

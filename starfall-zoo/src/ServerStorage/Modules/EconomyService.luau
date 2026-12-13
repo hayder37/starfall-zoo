@@ -23,7 +23,7 @@ local rng = Random.new()
 local Service = {}
 
 -- Un objeto del inventario: huevo o mascota. slot = espacio de la cúpula donde está (nil = en la mochila)
-type Pet = { id: string, r: string, m: string?, slot: number?, egg: boolean?, hatchAt: number?, left: number?, hatching: boolean?, placed: any }
+type Pet = { id: string, r: string, m: string?, slot: number?, inc: number?, egg: boolean?, hatchAt: number?, left: number?, hatching: boolean?, placed: any }
 type Profile = {
 	v: number,
 	coins: number,
@@ -40,6 +40,8 @@ type Profile = {
 	gifts: { [string]: boolean },
 	milestones: { [string]: boolean },
 	luckUntil: number,
+	weapons: { [string]: boolean },
+	weapon: string,
 }
 type Session = {
 	waveStart: number,
@@ -87,7 +89,8 @@ local function defaultProfile(): Profile
 	end
 	return {
 		v = 1, coins = 0, total = 0, pets = {}, index = index, captures = 0,
-		up = { power = 0, damage = 0, reload = 0, luck = 0, speed = 0, land = 0 }, slots = 0, dome = 1,
+		up = { power = 0, damage = 0, reload = 0, luck = 0, speed = 0, bag = 0 }, slots = 0, dome = 1,
+		weapons = { scrap = true }, weapon = "scrap",
 		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0,
 	}
 end
@@ -120,6 +123,18 @@ local function reconcile(data: any): Profile
 			pet.hatching = nil
 			pet.egg = nil
 		end
+		-- los huevos ahora van en incubadoras, no en los espacios del corral
+		if pet.egg and pet.slot then
+			pet.slot = nil
+			pet.hatchAt = nil
+		end
+	end
+	if not data.weapons or not data.weapons.scrap then
+		data.weapons = data.weapons or {}
+		data.weapons.scrap = true
+	end
+	if not data.weapon or not Eco.WEAPON_BY_ID[data.weapon] then
+		data.weapon = "scrap"
 	end
 	return data
 end
@@ -202,11 +217,33 @@ end
 local function placedItems(p: Profile): { Pet }
 	local list = {}
 	for _, pet in p.pets do
-		if pet.slot then
+		if pet.slot or pet.inc then
 			table.insert(list, pet)
 		end
 	end
 	return list
+end
+
+local function incsOf(p: Profile): number
+	return Eco.incubators(p.dome)
+end
+
+-- objetos que llevas en la mochila (ni en el corral ni incubando)
+local function bagCount(p: Profile): number
+	local n = 0
+	for _, pet in p.pets do
+		if not pet.slot and not pet.inc then
+			n += 1
+		end
+	end
+	return n
+end
+local function bagCap(p: Profile): number
+	return Eco.bagSize(p.up.bag or 0)
+end
+
+local function weaponOf(p: Profile)
+	return Eco.WEAPON_BY_ID[p.weapon] or Eco.WEAPONS[1]
 end
 
 local function luckOf(p: Profile): number
@@ -263,6 +300,24 @@ local function occupant(p: Profile, slot: number): Pet?
 	return nil
 end
 
+local function occupantInc(p: Profile, inc: number): Pet?
+	for _, pet in p.pets do
+		if pet.inc == inc then
+			return pet
+		end
+	end
+	return nil
+end
+
+local function freeInc(p: Profile): number?
+	for i = 1, incsOf(p) do
+		if not occupantInc(p, i) then
+			return i
+		end
+	end
+	return nil
+end
+
 local function freeSlot(p: Profile): number?
 	for s = 1, slotsOf(p) do
 		if not occupant(p, s) then
@@ -277,12 +332,15 @@ local function newId(): string
 end
 
 -- colocar / quitar (los huevos guardan su progreso de incubación)
-local function putIn(item: Pet, slot: number)
-	item.slot = slot
+-- mascotas: slot = vive en el corral. huevos: inc = incubadora
+local function putIn(item: Pet, where: number)
 	if item.egg then
 		local r = rarityOf(item)
+		item.inc = where
 		item.hatchAt = os.time() + (item.left or Eco.INCUBATE[r.tier])
 		item.left = nil
+	else
+		item.slot = where
 	end
 end
 
@@ -292,6 +350,7 @@ local function takeOut(item: Pet)
 		item.hatchAt = nil
 	end
 	item.slot = nil
+	item.inc = nil
 end
 
 -- ===== Inventario de Roblox (mochila) =====
@@ -363,7 +422,7 @@ local function syncTools(player: Player)
 	end
 	local want: { [string]: Pet } = {}
 	for _, pet in p.pets do
-		if not pet.slot then
+		if not pet.slot and not pet.inc then
 			want[pet.id] = pet
 		end
 	end
@@ -402,14 +461,11 @@ local function restockMarket()
 	table.clear(market)
 	for i = 1, Eco.MARKET_SIZE do
 		local r = Rarities.roll(rng, Eco.MARKET_LUCK)
-		local kind = if i <= 4 then "egg" else "pet"
+		local kind = "egg"
 		local mut: string? = nil
-		if kind == "pet" and rng:NextNumber() < 0.35 then
-			mut = if rng:NextNumber() < 0.75 then "gold" else "neon"
-		end
 		table.insert(market, {
 			key = newId(), kind = kind, r = r.id, m = mut,
-			price = if kind == "egg" then Eco.eggPrice(r.tier) else Eco.petPrice(r.tier, mut),
+			price = Eco.eggPrice(r.tier),
 			stock = if r.tier >= 5 then 1 else rng:NextInteger(2, 4),
 		})
 	end
@@ -418,13 +474,15 @@ end
 
 -- ===== Estado hacia el cliente =====
 local function applyAttributes(player: Player, p: Profile)
-	player:SetAttribute("Range", Eco.range(p.up.power))
-	player:SetAttribute("Damage", Eco.damage(p.up.damage))
-	player:SetAttribute("Cooldown", Eco.cooldown(p.up.reload))
+	local w = weaponOf(p)
+	player:SetAttribute("Range", Eco.range(p.up.power, w.range))
+	player:SetAttribute("Damage", w.damage * Eco.damage(p.up.damage))
+	player:SetAttribute("Cooldown", Eco.cooldown(p.up.reload, w.cooldown))
+	player:SetAttribute("Weapon", w.id)
 	player:SetAttribute("LuckUntil", p.luckUntil)
 	player:SetAttribute("Luck", luckOf(p))
 	player:SetAttribute("Dome", p.dome)
-	player:SetAttribute("LandLevel", p.up.land or 0)
+	player:SetAttribute("BagCap", bagCap(p))
 	player:SetAttribute("CPS", cpsOf(p))
 	local speed = Eco.walkSpeed(p.up.speed or 0)
 	player:SetAttribute("WalkSpeed", speed)
@@ -439,7 +497,7 @@ local function clientPets(p: Profile): { any }
 	for _, pet in p.pets do
 		table.insert(list, {
 			id = pet.id, r = pet.r, m = if pet.egg then nil else pet.m, -- la mutación se descubre al nacer
-			placed = pet.slot ~= nil, slot = pet.slot, egg = pet.egg == true, hatchAt = pet.hatchAt, left = pet.left,
+			placed = pet.slot ~= nil or pet.inc ~= nil, slot = pet.slot, inc = pet.inc, egg = pet.egg == true, hatchAt = pet.hatchAt, left = pet.left,
 			hatching = pet.hatching == true,
 		})
 	end
@@ -471,13 +529,48 @@ local function sendState(player: Player)
 		serverNow = os.time(),
 		market = market,
 		marketAt = marketAt,
+		bag = bagCount(p),
+		bagCap = bagCap(p),
+		incs = incsOf(p),
+		weapons = p.weapons,
+		weapon = p.weapon,
 	})
 end
 
 local function refreshZoo(player: Player)
 	local p = profiles[player]
 	if p then
-		Zoo.render(player, placedItems(p), slotsOf(p), cpsOf(p), p.dome, p.up.land or 0)
+		Zoo.render(player, placedItems(p), slotsOf(p), cpsOf(p), p.dome, incsOf(p))
+	end
+end
+
+local function syncWeapon(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	local char = player.Character
+	local current = (char and char:FindFirstChild("Rompeestrellas")) or (backpack and backpack:FindFirstChild("Rompeestrellas"))
+	if current and current:GetAttribute("Weapon") == p.weapon then
+		return
+	end
+	local models = ServerStorage:FindFirstChild("Weapons")
+	local template = models and models:FindFirstChild(p.weapon) :: Tool?
+	if not template or not backpack then
+		return
+	end
+	local wasEquipped = current ~= nil and current.Parent == char
+	if current then
+		current:Destroy()
+	end
+	local tool = template:Clone()
+	tool.Name = "Rompeestrellas"
+	tool:SetAttribute("Weapon", p.weapon)
+	tool.Parent = backpack
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and (wasEquipped or not current) then
+		hum:EquipTool(tool)
 	end
 end
 
@@ -502,6 +595,7 @@ local function syncAll(player: Player)
 		end
 	end
 	syncTools(player)
+	syncWeapon(player)
 	sendState(player)
 end
 
@@ -535,7 +629,7 @@ end
 local function autoPlace(p: Profile)
 	local stored = {}
 	for _, pet in p.pets do
-		if not pet.slot and not pet.egg then
+		if not pet.slot and not pet.inc and not pet.egg then
 			table.insert(stored, pet)
 		end
 	end
@@ -586,7 +680,7 @@ function Service.giveEgg(player: Player, rarityId: string): boolean
 		(stats :: any).Capturas.Value = p.captures
 	end
 	local sold = 0
-	if #p.pets >= Eco.MAX_PETS then
+	if #p.pets >= Eco.MAX_ITEMS or bagCount(p) >= bagCap(p) then
 		sold = math.floor(Eco.CPS[rarity.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL)
 		addCoins(player, p, sold)
 	else
@@ -615,7 +709,10 @@ function Service.domeOf(player: Player): number
 end
 function Service.maxMeteors(player: Player): number
 	local p = profiles[player]
-	return if p then Eco.maxMeteors(p.dome, p.up.land or 0) else 3
+	return if p then Eco.maxMeteors(p.dome) else 3
+end
+function Service.isWild(pos: Vector3, margin: number?): boolean
+	return Zoo.isWild(pos, margin)
 end
 
 function Service.giantReward(player: Player, breaker: boolean)
@@ -631,9 +728,11 @@ end
 -- ===== Nacimiento de huevos en la cúpula =====
 local function hatchEgg(player: Player, p: Profile, item: Pet)
 	local r = rarityOf(item)
-	local pos = Zoo.padPosition(player, item.slot :: number)
+	local pos = Zoo.padPosition(player, item.inc :: number)
 	item.egg = nil
 	item.hatchAt = nil
+	item.inc = nil
+	item.slot = freeSlot(p)
 	item.hatching = true
 	refreshZoo(player)
 	if pos then
@@ -648,7 +747,7 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 			return
 		end
 		item.hatching = nil
-		notify(player, { kind = "hatched", r = r.id, m = item.m })
+		notify(player, { kind = "hatched", r = r.id, m = item.m, toBag = item.slot == nil })
 		refreshZoo(player)
 		syncAll(player)
 	end)
@@ -660,19 +759,26 @@ local handlers: { [string]: (Player, Profile, any) -> () } = {}
 handlers.place = function(player, p, msg)
 	if type(msg.id) ~= "string" then return end
 	local pet = findPet(p, msg.id)
-	if not pet or pet.slot or pet.hatching then return end
-	local s = freeSlot(p)
+	if not pet or pet.slot or pet.inc or pet.hatching then return end
+	local s = if pet.egg then freeInc(p) else freeSlot(p)
 	if not s then
-		notify(player, { kind = "error", text = "Tu cúpula está llena. Quita algo o agranda la cúpula." })
+		notify(player, { kind = "error", text = if pet.egg then "Todas tus incubadoras están ocupadas." else "Tu corral está lleno. Agrándalo o guarda una mascota." })
 		return
 	end
 	putIn(pet, s)
+	if pet.egg then
+		notify(player, { kind = "incubating", r = pet.r, seconds = (pet.hatchAt :: number) - os.time() })
+	end
 end
 
 handlers.store = function(player, p, msg)
 	if type(msg.id) ~= "string" then return end
 	local pet = findPet(p, msg.id)
-	if pet and pet.slot and not pet.hatching then
+	if pet and (pet.slot or pet.inc) and not pet.hatching then
+		if bagCount(p) >= bagCap(p) then
+			notify(player, { kind = "error", text = "Tu mochila está llena. Mejórala o vende algo." })
+			return
+		end
 		takeOut(pet)
 	end
 end
@@ -680,12 +786,17 @@ end
 -- poner algo de la mochila en un espacio concreto (o vaciarlo si no viene id)
 handlers.slotSet = function(player, p, msg)
 	local slot = tonumber(msg.slot)
-	if not slot or slot ~= math.floor(slot) or slot < 1 or slot > slotsOf(p) then return end
-	local current = occupant(p, slot)
+	if not slot or slot ~= math.floor(slot) or slot < 1 or slot > incsOf(p) then return end
+	local current = occupantInc(p, slot)
 	if current and current.hatching then return end
 	if type(msg.id) == "string" then
 		local item = findPet(p, msg.id)
-		if not item or item.slot or item.hatching then return end
+		if not item or item.slot or item.inc or item.hatching or not item.egg then
+			if item and not item.egg then
+				notify(player, { kind = "error", text = "Las incubadoras son para huevos. Suelta la mascota en tu corral." })
+			end
+			return
+		end
 		if current then
 			takeOut(current)
 		end
@@ -694,8 +805,35 @@ handlers.slotSet = function(player, p, msg)
 			notify(player, { kind = "incubating", r = item.r, seconds = (item.hatchAt :: number) - os.time() })
 		end
 	elseif current then
+		if bagCount(p) >= bagCap(p) then
+			notify(player, { kind = "error", text = "Tu mochila está llena." })
+			return
+		end
 		takeOut(current)
 	end
+end
+
+handlers.buyWeapon = function(player, p, msg)
+	local w = type(msg.id) == "string" and Eco.WEAPON_BY_ID[msg.id]
+	if not w then return end
+	if p.weapons[w.id] then
+		p.weapon = w.id
+		notify(player, { kind = "weapon", name = w.name, equipped = true })
+		return
+	end
+	local prev = Eco.WEAPONS[(w :: any).index - 1]
+	if prev and not p.weapons[prev.id] then
+		notify(player, { kind = "error", text = "Primero consigue " .. prev.name .. "." })
+		return
+	end
+	if p.coins < w.price then
+		notify(player, { kind = "error", text = "Te faltan monedas." })
+		return
+	end
+	p.coins -= w.price
+	p.weapons[w.id] = true
+	p.weapon = w.id
+	notify(player, { kind = "weapon", name = w.name, bought = true })
 end
 
 handlers.sell = function(player, p, msg)
@@ -712,7 +850,7 @@ handlers.sellStored = function(player, p, _msg)
 	local total, count = 0, 0
 	for i = #p.pets, 1, -1 do
 		local pet = p.pets[i]
-		if not pet.slot and not pet.egg then
+		if not pet.slot and not pet.inc and not pet.egg then
 			total += petValue(pet)
 			count += 1
 			table.remove(p.pets, i)
@@ -726,8 +864,8 @@ end
 
 handlers.autoPlace = function(player, p, _msg)
 	for _, pet in p.pets do
-		if pet.slot and not pet.egg and not pet.hatching then
-			takeOut(pet)
+		if pet.slot and not pet.hatching then
+			pet.slot = nil
 		end
 	end
 	autoPlace(p)
@@ -777,8 +915,8 @@ handlers.buy = function(player, p, msg)
 		notify(player, { kind = "error", text = "Te faltan monedas." })
 		return
 	end
-	if #p.pets >= Eco.MAX_PETS then
-		notify(player, { kind = "error", text = "Tu inventario está lleno. Vende algo primero." })
+	if #p.pets >= Eco.MAX_ITEMS or bagCount(p) >= bagCap(p) then
+		notify(player, { kind = "error", text = "Tu mochila está llena. Mejórala o vende algo." })
 		return
 	end
 	p.coins -= offer.price
@@ -822,6 +960,7 @@ end
 handlers.noop = function() end
 
 local HUB_CF = CFrame.lookAt(Vector3.new(0, 6, 72), Vector3.new(0, 6, 0))
+Service.syncWeapon = syncWeapon
 Service.HUB_CF = HUB_CF
 handlers.tp = function(player, p, msg)
 	local char = player.Character
@@ -889,7 +1028,7 @@ local function onPlayerAdded(player: Player)
 	end
 	-- ningún objeto fuera de los espacios disponibles
 	for _, pet in p.pets do
-		if pet.slot and pet.slot > slotsOf(p) then
+		if (pet.slot and pet.slot > slotsOf(p)) or (pet.inc and pet.inc > incsOf(p)) then
 			takeOut(pet)
 		end
 	end
@@ -966,7 +1105,7 @@ local function tick()
 		end
 		p.play += 1
 		for _, item in p.pets do
-			if item.egg and item.slot and item.hatchAt and now >= item.hatchAt then
+			if item.egg and item.inc and item.hatchAt and now >= item.hatchAt then
 				hatchEgg(player, p, item)
 			end
 		end
@@ -1042,7 +1181,7 @@ function Service.start()
 				return "ok"
 			elseif cmd == "hatchAll" then
 				for _, item in p.pets do
-					if item.egg and item.slot then
+					if item.egg and item.inc then
 						item.hatchAt = os.time()
 					end
 				end
@@ -1069,9 +1208,9 @@ function Service.start()
 				local eggs, stored, placed = 0, 0, 0
 				for _, it in p.pets do
 					if it.egg then eggs += 1 end
-					if it.slot then placed += 1 else stored += 1 end
+					if it.slot or it.inc then placed += 1 else stored += 1 end
 				end
-				return { coins = p.coins, items = #p.pets, eggs = eggs, placed = placed, stored = stored, slots = slotsOf(p), dome = p.dome, luck = luckOf(p), cps = cpsOf(p), up = p.up, market = #market }
+				return { coins = p.coins, items = #p.pets, eggs = eggs, placed = placed, stored = stored, slots = slotsOf(p), dome = p.dome, luck = luckOf(p), cps = cpsOf(p), up = p.up, market = #market, bag = bagCount(p), bagCap = bagCap(p), weapon = p.weapon, incs = incsOf(p) }
 			end
 			return "?"
 		end

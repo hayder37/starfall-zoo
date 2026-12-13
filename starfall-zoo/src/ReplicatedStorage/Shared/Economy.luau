@@ -5,7 +5,7 @@ local Economy = {}
 -- Monedas por segundo de cada criatura según su rareza (tier 1..9)
 Economy.CPS = { 1, 3, 8, 22, 70, 250, 800, 3000, 12000 }
 
--- Mutaciones: tirada independiente al capturar (una por criatura)
+-- Mutaciones: se deciden al conseguir el huevo y se descubren al nacer
 Economy.MUTATIONS = {
 	{ id = "cosmic", name = "Cósmica", chance = 0.007, mult = 6, color = Color3.fromRGB(170, 120, 255) },
 	{ id = "neon", name = "Neón", chance = 0.025, mult = 3, color = Color3.fromRGB(255, 90, 200) },
@@ -24,14 +24,34 @@ end
 
 Economy.SELL_FACTOR = 25 -- vender = 25 segundos de producción
 
--- Mejoras del Rompeestrellas
+-- Vida de los meteoritos: un común necesita ~7 golpes con el arma inicial
+function Economy.meteorHP(tier: number): number
+	return math.floor(7 * 2.2 ^ (tier - 1))
+end
+
+-- Armas: se compran en la Armería Estelar (centro). Cada una mejora mucho a la anterior.
+Economy.WEAPONS = {
+	{ id = "scrap", name = "Pistola de Chatarra", price = 0, damage = 1, cooldown = 0.32, range = 34, color = Color3.fromRGB(150, 110, 80), desc = "Un tubo oxidado con cinta. Algo es algo." },
+	{ id = "lunar", name = "Pistola Lunar", price = 2500, damage = 3, cooldown = 0.3, range = 40, color = Color3.fromRGB(120, 220, 255), desc = "Ligera y fiable." },
+	{ id = "nebula", name = "Blaster Nebular", price = 30000, damage = 8, cooldown = 0.28, range = 46, color = Color3.fromRGB(200, 110, 255), desc = "Dispara energía de nebulosa." },
+	{ id = "comet", name = "Rifle Cometa", price = 300000, damage = 22, cooldown = 0.26, range = 52, color = Color3.fromRGB(255, 150, 60), desc = "Largo alcance y mucha fuerza." },
+	{ id = "nova", name = "Cañón Supernova", price = 3000000, damage = 60, cooldown = 0.24, range = 58, color = Color3.fromRGB(255, 220, 90), desc = "Revienta meteoritos raros." },
+	{ id = "galaxy", name = "Destructor Galáctico", price = 30000000, damage = 160, cooldown = 0.22, range = 64, color = Color3.fromRGB(150, 90, 255), desc = "El arma definitiva del espacio." },
+}
+Economy.WEAPON_BY_ID = {}
+for i, w in Economy.WEAPONS do
+	(w :: any).index = i
+	Economy.WEAPON_BY_ID[w.id] = w
+end
+
+-- Mejoras (se suman al arma que tengas)
 Economy.UPGRADES = {
-	{ id = "power", name = "Alcance", desc = "Dispara más lejos", max = 10, base = 40, growth = 1.75 },
-	{ id = "damage", name = "Potencia", desc = "Rompe los meteoritos más rápido", max = 10, base = 60, growth = 1.8 },
-	{ id = "reload", name = "Recarga", desc = "Dispara más seguido", max = 10, base = 50, growth = 1.7 },
+	{ id = "power", name = "Alcance", desc = "Disparas más lejos", max = 10, base = 40, growth = 1.75 },
+	{ id = "damage", name = "Potencia", desc = "+35% de daño por nivel", max = 10, base = 60, growth = 1.8 },
+	{ id = "reload", name = "Recarga", desc = "Disparas más seguido", max = 10, base = 50, growth = 1.7 },
 	{ id = "luck", name = "Suerte", desc = "Tus meteoritos salen más raros", max = 10, base = 150, growth = 2.1 },
 	{ id = "speed", name = "Velocidad", desc = "Caminas más rápido", max = 10, base = 80, growth = 1.85 },
-	{ id = "land", name = "Terreno", desc = "Más espacio y más meteoritos a la vez", max = 6, base = 600, growth = 3.2 },
+	{ id = "bag", name = "Mochila", desc = "Llevas más huevos y mascotas encima", max = 5, base = 300, growth = 3.4 },
 }
 Economy.UPGRADE_BY_ID = {}
 for _, u in Economy.UPGRADES do
@@ -41,14 +61,14 @@ function Economy.upgradeCost(id: string, level: number): number
 	local u = Economy.UPGRADE_BY_ID[id]
 	return math.floor(u.base * u.growth ^ level)
 end
-function Economy.range(level: number): number
-	return 40 + 6 * level
+function Economy.range(level: number, weaponRange: number?): number
+	return (weaponRange or 34) + 6 * level
 end
-function Economy.damage(level: number): number
+function Economy.damage(level: number): number -- multiplicador del daño del arma
 	return 1 + 0.35 * level
 end
-function Economy.cooldown(level: number): number
-	return 0.18 * 0.92 ^ level
+function Economy.cooldown(level: number, weaponCooldown: number?): number
+	return (weaponCooldown or 0.32) * 0.92 ^ level
 end
 function Economy.walkSpeed(level: number): number
 	return 16 + 2.4 * level
@@ -57,47 +77,50 @@ end
 function Economy.luck(level: number): number
 	return 1 + 0.3 * level
 end
+-- capacidad de la mochila (objetos que no están en tu corral)
+Economy.BAG = { 8, 12, 18, 25, 35, 50 }
+function Economy.bagSize(level: number): number
+	return Economy.BAG[math.clamp(level + 1, 1, #Economy.BAG)]
+end
 
--- Cúpula del zoológico: cada nivel la agranda y da más espacios para mascotas
+-- Corral (tu terreno): las mascotas viven y caminan libres adentro. Se agranda pagando.
 Economy.DOME = {
-	{ radius = 26, slots = 8 },
-	{ radius = 32, slots = 12, cost = 1500 },
-	{ radius = 38, slots = 17, cost = 12000 },
-	{ radius = 44, slots = 23, cost = 90000 },
-	{ radius = 50, slots = 30, cost = 600000 },
-	{ radius = 56, slots = 38, cost = 4000000 },
+	{ radius = 38, slots = 6 },
+	{ radius = 48, slots = 10, cost = 2000 },
+	{ radius = 58, slots = 15, cost = 15000 },
+	{ radius = 70, slots = 21, cost = 120000 },
+	{ radius = 84, slots = 28, cost = 900000 },
+	{ radius = 100, slots = 36, cost = 6000000 },
 }
-Economy.LAND_RADIUS = 166 -- radio máximo posible del terreno (para saber si estás en él)
--- borde del campo de meteoritos: crece con la cúpula y con la mejora de Terreno
-function Economy.fieldRadius(dome: number, land: number): number
-	local d = Economy.DOME[math.clamp(dome, 1, #Economy.DOME)]
-	return d.radius + 50 + 10 * land
+Economy.LAND_RADIUS = 110 -- radio máximo posible del corral
+function Economy.corralRadius(level: number): number
+	return Economy.DOME[math.clamp(level, 1, #Economy.DOME)].radius
 end
-Economy.MAX_PETS = 80 -- inventario (colocadas + guardadas)
 function Economy.slotsFor(dome: number, bonus: number): number
-	local d = Economy.DOME[math.clamp(dome, 1, #Economy.DOME)]
-	return d.slots + bonus
+	return Economy.DOME[math.clamp(dome, 1, #Economy.DOME)].slots + bonus
 end
--- meteoritos propios a la vez en tu terreno
-function Economy.maxMeteors(dome: number, land: number?): number
-	return 3 + math.floor((dome - 1) / 2) + (land or 0)
+-- incubadoras junto a tu casa
+function Economy.incubators(dome: number): number
+	return 2 + math.floor(dome / 2)
 end
+-- meteoritos propios a la vez (caen fuera de los terrenos, cerca de ti)
+function Economy.maxMeteors(dome: number, _extra: number?): number
+	return 3 + math.floor((dome - 1) / 2)
+end
+Economy.MAX_ITEMS = 200 -- tope de seguridad del inventario total
 
--- Huevos: segundos de incubación en un espacio de la cúpula, por nivel de rareza
+-- Huevos: segundos de incubación, por nivel de rareza
 Economy.INCUBATE = { 8, 12, 18, 25, 35, 45, 60, 75, 90 }
--- duración aproximada de la animación de nacimiento (para mostrar la mascota al terminar)
+-- duración aproximada de la animación de nacimiento
 Economy.HATCH_SHOW = { 4, 4.5, 5, 6, 7, 8.5, 10, 11.5, 14 }
 Economy.EGG_SELL = 0.5 -- un huevo vale la mitad que la mascota
 
--- Mercado de la base central
-Economy.MARKET_EVERY = 300 -- se renueva cada 5 minutos
+-- Tienda de huevos del centro (se renueva)
+Economy.MARKET_EVERY = 300
 Economy.MARKET_SIZE = 6
 Economy.MARKET_LUCK = 6
 function Economy.eggPrice(tier: number): number
 	return math.floor(Economy.CPS[tier] * 90 + 50)
-end
-function Economy.petPrice(tier: number, m: string?): number
-	return math.floor(Economy.petCps(tier, m) * 160 + 100)
 end
 
 -- Ganancias sin conexión
@@ -113,7 +136,7 @@ Economy.GIFTS = {
 }
 Economy.LUCK_MULT = 2
 
--- Oleadas: cada 5 minutos un resumen (punto de parada natural)
+-- Oleadas: cada 5 minutos un resumen
 Economy.WAVE_SECONDS = 300
 
 -- Metas por especies distintas descubiertas
@@ -125,13 +148,13 @@ Economy.MILESTONES = {
 	{ species = 9, slots = 3, coins = 1000000, title = "Dueño de la singularidad" },
 }
 
--- Meteorito gigante (evento de servidor)
-Economy.GIANT_EVERY = 600 * 60
-Economy.GIANT_FIRST = 150 * 60
+-- Meteorito gigante (evento de servidor), en segundos
+Economy.GIANT_EVERY = 600
+Economy.GIANT_FIRST = 150
 Economy.GIANT_WARNING = 60
 Economy.GIANT_LUCK = 4
 Economy.GIANT_MIN_TIER = 4
-Economy.GIANT_REWARD_SECONDS = 90 -- cada participante gana 90 s de su producción (+ base)
+Economy.GIANT_REWARD_SECONDS = 90
 
 function Economy.format(n: number): string
 	n = math.floor(n)

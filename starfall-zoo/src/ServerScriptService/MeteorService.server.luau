@@ -300,19 +300,10 @@ end
 type Pristine = { min: Vector3, max: Vector3, mats: any, occs: any }
 local pristine: { [string]: Pristine } = {}
 local PRISTINE_Y0, PRISTINE_Y1 = -48, 48
+local TILE = 200
 local function zoneOf(pos: Vector3): (string?, Vector3?, number?)
-	local flat = Vector3.new(pos.X, 0, pos.Z)
-	if flat.Magnitude < 120 then
-		return "hub", Vector3.zero, 124
-	end
-	for i = 1, 8 do
-		local a = (i - 1) / 8 * math.pi * 2 + math.pi / 8
-		local c = Vector3.new(math.cos(a) * 450, 0, math.sin(a) * 450)
-		if (flat - c).Magnitude < 200 then
-			return "land" .. i, c, 212
-		end
-	end
-	return nil
+	local tx, tz = math.floor(pos.X / TILE), math.floor(pos.Z / TILE)
+	return tx .. "_" .. tz, Vector3.new(tx * TILE + TILE / 2, 0, tz * TILE + TILE / 2), TILE / 2 + 64
 end
 local function pristineFor(pos: Vector3): Pristine?
 	local key, c, half = zoneOf(pos)
@@ -401,7 +392,7 @@ local function buildMeteor(rarity: Rarities.Rarity, landing: Vector3, ground: Ve
 	model:SetAttribute("Landed", false)
 	model:SetAttribute("Target", ground)
 	model:SetAttribute("Size", size)
-	local hits = Config.BASE_HITS + Config.HITS_PER_TIER * rarity.tier
+	local hits = Eco.meteorHP(rarity.tier)
 	model:SetAttribute("HP", hits)
 	model:SetAttribute("MaxHP", hits)
 
@@ -1115,43 +1106,22 @@ end
 
 -- Posición para un meteorito en el terreno privado de "owner" (anillo entre cúpula y borde)
 local function candidateFor(owner: Player): Vector3?
-	local land = Economy.landOf(owner)
-	if not land then
+	local root = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
 		return nil
 	end
-	local inner = land.domeRadius + 14
-	local outer = land.landRadius - 14
-	local root = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	for _ = 1, 10 do
-		local pos: Vector3
-		if root and rng:NextNumber() < Config.NEAR_PLAYER_CHANCE then
-			local a = rng:NextNumber(0, math.pi * 2)
-			local dist = rng:NextNumber(Config.NEAR_MIN * 0.7, Config.NEAR_MAX * 0.8)
-			pos = root.Position + Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
-		else
-			local a = rng:NextNumber(0, math.pi * 2)
-			local dist = rng:NextNumber(inner, outer)
-			pos = land.center + Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
-		end
-		local rel = Vector3.new(pos.X - land.center.X, 0, pos.Z - land.center.Z)
-		local d = rel.Magnitude
-		if d < inner or d > outer then
-			local dir = if d > 0.01 then rel.Unit else Vector3.xAxis
-			pos = land.center + dir * math.clamp(d, inner, outer)
-		end
-		pos = Vector3.new(pos.X, 0, pos.Z)
-		-- no caer sobre la banda transportadora
-		local rel2 = Vector3.new(pos.X - land.center.X, 0, pos.Z - land.center.Z)
-		local along = rel2:Dot(land.toHub)
-		if along > 0 and (rel2 - land.toHub * along).Magnitude < 11 then
-			continue
-		end
-		if isFree(pos) then
+	for _ = 1, 16 do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local dist = rng:NextNumber(Config.NEAR_MIN * 0.8, Config.NEAR_MAX)
+		local p = root.Position + Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
+		local pos = Vector3.new(p.X, 0, p.Z)
+		if Economy.isWild(pos, 8) and isFree(pos) then
 			return pos
 		end
 	end
 	return nil
 end
+
 
 
 local function spawnMeteor(forced: Rarities.Rarity?, at: Vector3?, giant: boolean?, owner: Player?)
@@ -1305,7 +1275,7 @@ task.spawn(function()
 			stormUntil = now + Config.STORM_DURATION
 			nextStorm = now + Config.STORM_EVERY
 			workspace:SetAttribute("Storm", true)
-			announce:FireAllClients(string.format("¡Tormenta de meteoros! Caen el triple en tu terreno durante %d segundos", Config.STORM_DURATION), "Storm")
+			announce:FireAllClients(string.format("¡Tormenta de meteoros! Sal de tu corral: caen el doble durante %d segundos", Config.STORM_DURATION), "Storm")
 		elseif workspace:GetAttribute("Storm") == true and now >= stormUntil then
 			workspace:SetAttribute("Storm", false)
 			announce:FireAllClients("La tormenta terminó", nil)
@@ -1320,7 +1290,8 @@ task.spawn(function()
 		end
 		for _, p in Players:GetPlayers() do
 			local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if not root or not Economy.isInLand(p, root.Position) then
+			-- solo en la zona salvaje (fuera de corrales y de la base central)
+			if not root or not Economy.isWild(root.Position) then
 				continue
 			end
 			local max = Economy.maxMeteors(p) * (if storm then 2 else 1)

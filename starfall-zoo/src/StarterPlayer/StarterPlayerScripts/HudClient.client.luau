@@ -9,6 +9,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local Rarities = require(ReplicatedStorage.Shared.Rarities)
+local hintEvent = Instance.new("BindableEvent")
+hintEvent.Name = "HudHint"
 local Eco = require(ReplicatedStorage.Shared.Economy)
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local stateRemote = remotes:WaitForChild("State") :: RemoteEvent
@@ -246,7 +248,7 @@ giftBadge.Visible = false
 corner(giftBadge, 12)
 giftBadge.Parent = giftsBtn
 
-local keysHint = label(gui, "Alt: mostrar cursor   M: mascotas   U: mejoras   G: regalos   Z: cúpula / centro", 12, MUTED)
+local keysHint = label(gui, "Alt: cursor   M: mascotas   U: mejoras   G: regalos   Z: corral / centro   Rueda: acercar o alejar", 12, MUTED)
 keysHint.AnchorPoint = Vector2.new(0, 1)
 keysHint.Position = UDim2.new(0, 20, 1, -44)
 keysHint.Size = UDim2.fromOffset(600, 16)
@@ -351,7 +353,7 @@ local bestBtn = button(petsPanel.footer, "Colocar las mejores", GREEN)
 bestBtn.Size = UDim2.fromOffset(170, 44)
 local sellStoredBtn = button(petsPanel.footer, "Vender guardadas", GOLD)
 sellStoredBtn.Size = UDim2.fromOffset(190, 44)
-local slotBtn = button(petsPanel.footer, "Agrandar cúpula", Color3.fromRGB(150, 120, 255))
+local slotBtn = button(petsPanel.footer, "Agrandar corral", Color3.fromRGB(150, 120, 255))
 slotBtn.Size = UDim2.fromOffset(170, 44)
 bestBtn.Activated:Connect(function() act({ a = "autoPlace" }) end)
 local sellArmed = 0
@@ -396,10 +398,14 @@ renderers.pets = function()
 			eggs += 1
 		end
 	end
-	petsPanel.sub.Text = string.format("Cúpula %d/%d espacios  •  %s/s  •  %d huevos  •  %d/%d objetos   (mochila: tecla ` o |)", placed, state.slots, Eco.format(state.cps), eggs, #state.pets, Eco.MAX_PETS)
+	local inCorral = 0
+	for _, pet in state.pets do
+		if pet.slot then inCorral += 1 end
+	end
+	petsPanel.sub.Text = string.format("Corral %d/%d  •  Mochila %d/%d (tecla ` o |)  •  %s/s", inCorral, state.slots, state.bag or 0, state.bagCap or 8, Eco.format(state.cps))
 	sellStoredBtn.Text = if storedValue > 0 then "Vender guardadas +" .. Eco.format(storedValue) else "Vender guardadas"
 	local nextDome = Eco.DOME[state.dome + 1]
-	slotBtn.Text = if nextDome then "Cúpula nv." .. (state.dome + 1) .. "  ★" .. Eco.format(nextDome.cost) else "Cúpula al máximo"
+	slotBtn.Text = if nextDome then "Corral nv." .. (state.dome + 1) .. "  ★" .. Eco.format(nextDome.cost) else "Corral al máximo"
 	local list = table.clone(state.pets)
 	table.sort(list, function(a, b)
 		if a.placed ~= b.placed then return a.placed end
@@ -431,7 +437,7 @@ renderers.pets = function()
 		name.TextTruncate = Enum.TextTruncate.AtEnd
 		local infoText
 		if pet.egg then
-			infoText = "Nace en " .. Eco.INCUBATE[r.tier] .. " s en tu cúpula"
+			infoText = "Nace en " .. Eco.INCUBATE[r.tier] .. " s en una incubadora"
 		else
 			infoText = r.name .. "  •  " .. Eco.format(Eco.petCps(r.tier, pet.m)) .. "/s"
 		end
@@ -446,7 +452,7 @@ renderers.pets = function()
 		elseif pet.egg then
 			whereText, whereColor = if pet.left then "En la mochila (pausado " .. mmss(pet.left) .. ")" else "En la mochila", MUTED
 		else
-			whereText, whereColor = if pet.placed then "En la cúpula" else "En la mochila", if pet.placed then GREEN else MUTED
+			whereText, whereColor = if pet.placed then "En el corral" else "En la mochila", if pet.placed then GREEN else MUTED
 		end
 		local where = label(card, whereText, 13, whereColor)
 		where.Position = UDim2.fromOffset(10, 46)
@@ -477,7 +483,7 @@ renderers.pets = function()
 end
 
 -- ===== Mercado =====
-local marketPanel = makePanel("market", "Mercado Estelar")
+local marketPanel = makePanel("market", "Tienda de Huevos")
 do
 	local grid = Instance.new("UIGridLayout")
 	grid.CellSize = UDim2.fromOffset(176, 150)
@@ -586,6 +592,77 @@ end
 
 -- ===== Mejoras =====
 local upPanel = makePanel("upgrades", "Mejoras")
+
+-- ===== Armería Estelar =====
+local armoryPanel = makePanel("armory", "Armería Estelar")
+do
+	local l = Instance.new("UIListLayout")
+	l.Padding = UDim.new(0, 10)
+	l.Parent = armoryPanel.body
+end
+renderers.armory = function()
+	if not state then return end
+	local body = armoryPanel.body
+	for _, c in body:GetChildren() do
+		if c:IsA("Frame") then c:Destroy() end
+	end
+	local owned = state.weapons or { scrap = true }
+	local current = state.weapon or "scrap"
+	local cw = Eco.WEAPON_BY_ID[current]
+	armoryPanel.sub.Text = "Tienes: " .. cw.name .. "  •  daño " .. cw.damage .. "  •  compra en orden"
+	local coins = coinsValue()
+	for i, w in Eco.WEAPONS do
+		local f = Instance.new("Frame")
+		f.Size = UDim2.new(1, -8, 0, 84)
+		f.BackgroundColor3 = BG2
+		f.LayoutOrder = i
+		corner(f, 12)
+		stroke(f, w.color, if current == w.id then 3 else 1.5)
+		f.Parent = body
+		local chipC = Instance.new("Frame")
+		chipC.Position = UDim2.fromOffset(12, 14)
+		chipC.Size = UDim2.fromOffset(56, 56)
+		chipC.BackgroundColor3 = w.color
+		corner(chipC, 12)
+		chipC.Parent = f
+		local num = label(chipC, tostring(i), 26, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		num.Size = UDim2.fromScale(1, 1)
+		local t = label(f, w.name, 18, w.color, Enum.Font.GothamBlack)
+		t.Position = UDim2.fromOffset(80, 10)
+		t.Size = UDim2.new(1, -260, 0, 22)
+		t.TextXAlignment = Enum.TextXAlignment.Left
+		local d = label(f, w.desc, 13, MUTED)
+		d.Position = UDim2.fromOffset(80, 34)
+		d.Size = UDim2.new(1, -260, 0, 16)
+		d.TextXAlignment = Enum.TextXAlignment.Left
+		local st = label(f, string.format("Daño %s  •  Alcance %d  •  %.2fs", tostring(w.damage), w.range, w.cooldown), 13, GOLD)
+		st.Position = UDim2.fromOffset(80, 54)
+		st.Size = UDim2.new(1, -260, 0, 16)
+		st.TextXAlignment = Enum.TextXAlignment.Left
+		local prev = Eco.WEAPONS[i - 1]
+		local text, col, tcol
+		if current == w.id then
+			text, col, tcol = "Equipada", GREEN, nil
+		elseif owned[w.id] then
+			text, col, tcol = "Equipar", Color3.fromRGB(90, 160, 255), nil
+		elseif prev and not owned[prev.id] then
+			text, col, tcol = "Bloqueada", BG, MUTED
+		else
+			local can = coins ~= nil and coins.Value >= w.price
+			text, col, tcol = "★ " .. Eco.format(w.price), if can then GOLD else BG, if can then nil else MUTED
+		end
+		local b = button(f, text, col, tcol)
+		b.AnchorPoint = Vector2.new(1, 0.5)
+		b.Position = UDim2.new(1, -12, 0.5, 0)
+		b.Size = UDim2.fromOffset(160, 50)
+		b.TextSize = 17
+		b.Activated:Connect(function()
+			if current ~= w.id then
+				act({ a = "buyWeapon", id = w.id })
+			end
+		end)
+	end
+end
 do
 	local l = Instance.new("UIListLayout")
 	l.Padding = UDim.new(0, 10)
@@ -631,6 +708,8 @@ renderers.upgrades = function()
 			now, nxt = string.format("%.2f", Eco.damage(lvl)), string.format("%.2f", Eco.damage(lvl + 1))
 		elseif u.id == "luck" then
 			now, nxt = string.format("x%.1f", Eco.luck(lvl)), string.format("x%.1f", Eco.luck(lvl + 1))
+		elseif u.id == "bag" then
+			now, nxt = Eco.bagSize(lvl) .. " objetos", Eco.bagSize(lvl + 1) .. " objetos"
 		elseif u.id == "speed" then
 			now, nxt = string.format("%.0f", Eco.walkSpeed(lvl)), string.format("%.0f", Eco.walkSpeed(lvl + 1))
 		elseif u.id == "land" then
@@ -646,7 +725,7 @@ renderers.upgrades = function()
 	end
 	local nextDome = Eco.DOME[state.dome + 1]
 	local cur = Eco.DOME[state.dome]
-	row("Cúpula", "Más mascotas y más meteoritos",
+	row("Corral", "Más grande: caben más mascotas y más incubadoras",
 		string.format("Nivel %d/%d   %d espacios%s", state.dome, #Eco.DOME, state.slots,
 			if nextDome then string.format("  →  %d espacios", state.slots - cur.slots + nextDome.slots) else ""),
 		if nextDome then nextDome.cost else nil, function() act({ a = "dome" }) end)
@@ -834,17 +913,22 @@ local function modal(titleText: string, lines: { string }, buttonText: string, c
 	end)
 end
 
+hintEvent.Event:Connect(function(text: string)
+	toast(text, TEXT)
+end)
+hintEvent.Parent = player:WaitForChild("PlayerGui")
+
 notifyRemote.OnClientEvent:Connect(function(n: any)
 	local kind = n.kind
 	if kind == "egg" then
 		local r = Rarities.byId[n.r]
 		if n.sold and n.sold > 0 then
-			toast("Inventario lleno: el huevo se vendió por ★" .. Eco.format(n.sold), GOLD)
+			toast("Mochila llena: el huevo se vendió por ★" .. Eco.format(n.sold) .. ". ¡Mejora tu mochila!", GOLD)
 		else
 			toast("¡Huevo " .. r.name .. " a tu mochila!", r.color, r.tier >= 5)
 			if n.first then
 				task.delay(1.2, function()
-					toast("Abre la mochila (tecla ` o |), equipa el huevo y ponlo en un pedestal de tu cúpula", TEXT, true)
+					toast("Lleva el huevo a tu corral: equípalo (tecla ` o |) y ponlo en una incubadora", TEXT, true)
 				end)
 			end
 		end
@@ -857,7 +941,7 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		if mut then
 			toast(string.format("¡MUTACIÓN %s! %s produce x%d", string.upper(mut.name), r.creature, mut.mult), mut.color, true)
 		else
-			toast(r.creature .. " ya está en tu cúpula", r.color)
+			toast(if n.toBag then r.creature .. " nació: tu corral está lleno, va a tu mochila" else r.creature .. " ya camina por tu corral", r.color)
 		end
 	elseif kind == "bought" then
 		toast("Compraste " .. n.name .. " (está en tu mochila)", GOLD)
@@ -891,10 +975,12 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 	elseif kind == "giftReady" then
 		toast("¡Tienes un regalo listo para reclamar!", GREEN)
 	elseif kind == "dome" then
-		modal("¡Cúpula nivel " .. n.level .. "!", {
+		modal("¡Corral nivel " .. n.level .. "!", {
 			string.format("Ahora caben %d mascotas", n.slots),
-			string.format("Caen hasta %d meteoritos a la vez en tu terreno", n.meteors or Eco.maxMeteors(n.level)),
+			string.format("Tienes %d incubadoras para huevos", Eco.incubators(n.level)),
 		}, "¡Genial!", Color3.fromRGB(150, 120, 255))
+	elseif kind == "weapon" then
+		toast(if n.bought then "¡Compraste " .. n.name .. "!" else "Equipaste " .. n.name, GOLD, n.bought)
 	elseif kind == "upgraded" then
 		toast(string.format("%s → nivel %d", n.name, n.level), GREEN)
 	elseif kind == "sold" then
@@ -1016,7 +1102,7 @@ RunService.RenderStepped:Connect(function(dt)
 				giantGo.Visible = false
 			end
 		end
-		zooBtn.Text = if inZoo() then "Ir al centro" else "Mi cúpula"
+		zooBtn.Text = if inZoo() then "Ir al centro" else "Mi corral"
 	end
 end)
 

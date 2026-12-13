@@ -4,7 +4,9 @@
     "$className": "DataModel",
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
-      "Shared": { "$path": "src/ReplicatedStorage/Shared" }
+      "Shared": {
+        "$path": "src/ReplicatedStorage/Shared"
+      }
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",
@@ -12,8 +14,15 @@
     },
     "ServerStorage": {
       "$className": "ServerStorage",
-      "Modules": { "$path": "src/ServerStorage/Modules" },
-      "DevTools": { "$path": "src/ServerStorage/DevTools" }
+      "Modules": {
+        "$path": "src/ServerStorage/Modules"
+      },
+      "DevTools": {
+        "$path": "src/ServerStorage/DevTools"
+      },
+      "Weapons": {
+        "$path": "src/ServerStorage/Weapons"
+      }
     },
     "StarterPack": {
       "$className": "StarterPack",
