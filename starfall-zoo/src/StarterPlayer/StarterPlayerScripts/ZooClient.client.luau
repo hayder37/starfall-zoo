@@ -1,21 +1,166 @@
 --!strict
--- Animación de los corrales en cada cliente: las mascotas caminan libres dentro de su corral
--- (con saltitos, pausas y giros), los huevos tiemblan con su cuenta regresiva y el holograma gira.
+-- Vida en los corrales (cada cliente): las mascotas caminan con patas, cola y cabeza animadas,
+-- rodean la plataforma central sin atascarse y cada especie hace cosas propias de vez en cuando:
+-- el conejo da saltos enormes, la tortuga se esconde en su caparazón, el zorro corre en círculos,
+-- el lobo aúlla, el león ruge, el dragón y el fénix vuelan, la ballena salta y el gato se
+-- teletransporta por un agujero negro. También tiemblan los huevos y gira el holograma.
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
 local camera = workspace.CurrentCamera
 
+type Bone = { part: BasePart, name: string, rel: CFrame, joint: Vector3, size: Vector3, side: number, follow: string? }
 type Entry = {
 	model: Model, parts: { BasePart }, rel: { CFrame }, base: CFrame, seed: number, float: boolean,
 	egg: boolean, hatchAt: number, label: TextLabel?, name: string,
 	wander: boolean, home: Vector3, radius: number, inner: number,
 	pos: Vector3, heading: Vector3, target: Vector3, pause: number, speed: number, rnd: Random,
+	kind: string, bones: { [string]: Bone }, boneList: { Bone }, scale: number, phase: number,
+	mode: string, st: number, nextSpecial: number, alt: number, lastSc: number, hidden: boolean,
+	orbitA: number, orbitR: number, trail: Trail?, gui: BillboardGui?, extra: { [string]: any },
 }
 local entries: { [Model]: Entry } = {}
 
+local SPECIES: { [string]: { gait: string, speed: number, special: string, every: number, trail: Color3? } } = {
+	Common = { gait = "hop", speed = 5, special = "superHop", every = 9 },
+	Uncommon = { gait = "walk", speed = 1.7, special = "shell", every = 12 },
+	Rare = { gait = "run", speed = 7, special = "zoomies", every = 11, trail = Color3.fromRGB(255, 190, 120) },
+	Epic = { gait = "walk", speed = 4.5, special = "howl", every = 12 },
+	Legendary = { gait = "walk", speed = 4, special = "roar", every = 12 },
+	Mythic = { gait = "walk", speed = 3.5, special = "fly", every = 10, trail = Color3.fromRGB(140, 255, 210) },
+	Celestial = { gait = "swim", speed = 3, special = "breach", every = 11 },
+	Cosmic = { gait = "fly", speed = 5.5, special = "soar", every = 9, trail = Color3.fromRGB(255, 140, 80) },
+	Singular = { gait = "prowl", speed = 3.5, special = "blackhole", every = 10 },
+}
+local DURATION = { superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4, soar = 8, blackhole = 3.6 }
+
+local function ease(x: number): number
+	x = math.clamp(x, 0, 1)
+	return x * x * (3 - 2 * x)
+end
+local function arc(k: number): number
+	return math.sin(math.clamp(k, 0, 1) * math.pi)
+end
+
+local function fxPart(shape: Enum.PartType, color: Color3, size: Vector3, cf: CFrame, mat: Enum.Material?): Part
+	local p = Instance.new("Part")
+	p.Shape = shape
+	p.Material = mat or Enum.Material.Neon
+	p.Color = color
+	p.Size = size
+	p.CFrame = cf
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Parent = workspace
+	return p
+end
+
+local function ring(pos: Vector3, color: Color3, from: number, to: number, dur: number, up: number?)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+	local p = fxPart(Enum.PartType.Cylinder, color, Vector3.new(0.25, from, from), cf)
+	p.Transparency = 0.2
+	TweenService:Create(p, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.1, to, to), Transparency = 1, CFrame = cf + Vector3.new(0, up or 0, 0),
+	}):Play()
+	Debris:AddItem(p, dur + 0.1)
+end
+
+local function burst(pos: Vector3, color: Color3, count: number, speed: number, size: number)
+	local att = Instance.new("Attachment")
+	att.WorldPosition = pos
+	att.Parent = workspace.Terrain
+	local e = Instance.new("ParticleEmitter")
+	e.Color = ColorSequence.new(color, Color3.new(1, 1, 1))
+	e.LightEmission = 1
+	e.Size = NumberSequence.new(size, 0)
+	e.Speed = NumberRange.new(speed * 0.5, speed)
+	e.SpreadAngle = Vector2.new(180, 180)
+	e.Lifetime = NumberRange.new(0.4, 0.9)
+	e.Drag = 3
+	e.Rate = 0
+	e.Parent = att
+	e:Emit(count)
+	Debris:AddItem(att, 1.2)
+end
+
+local function blackHole(pos: Vector3, grow: boolean, dur: number)
+	local size = 4.5
+	local core = fxPart(Enum.PartType.Ball, Color3.new(0, 0, 0), Vector3.one * (if grow then 0.2 else size), CFrame.new(pos), Enum.Material.SmoothPlastic)
+	local hl = Instance.new("Highlight")
+	hl.FillTransparency = 1
+	hl.OutlineColor = Color3.fromRGB(190, 120, 255)
+	hl.Parent = core
+	local disc = fxPart(Enum.PartType.Cylinder, Color3.fromRGB(170, 90, 255), Vector3.new(0.15, (if grow then 0.4 else size * 2.2), (if grow then 0.4 else size * 2.2)), CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90)))
+	disc.Transparency = 0.35
+	local att = Instance.new("Attachment")
+	att.Parent = core
+	local e = Instance.new("ParticleEmitter")
+	e.Color = ColorSequence.new(Color3.fromRGB(200, 140, 255), Color3.fromRGB(80, 40, 160))
+	e.LightEmission = 1
+	e.Size = NumberSequence.new(0.4, 0)
+	e.Speed = NumberRange.new(-8, -5)
+	e.Lifetime = NumberRange.new(0.5, 0.7)
+	e.Rate = 60
+	e.Shape = Enum.ParticleEmitterShape.Sphere
+	e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+	e.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	e.Parent = att
+	local ti = TweenInfo.new(dur * 0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	if grow then
+		TweenService:Create(core, ti, { Size = Vector3.one * size }):Play()
+		TweenService:Create(disc, ti, { Size = Vector3.new(0.15, size * 2.2, size * 2.2) }):Play()
+	end
+	local spin = RunService.RenderStepped:Connect(function(dt)
+		disc.CFrame = disc.CFrame * CFrame.Angles(dt * 6, 0, 0)
+	end)
+	task.delay(dur * 0.65, function()
+		local tc = TweenInfo.new(dur * 0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		TweenService:Create(core, tc, { Size = Vector3.one * 0.1 }):Play()
+		TweenService:Create(disc, tc, { Size = Vector3.new(0.1, 0.1, 0.1), Transparency = 1 }):Play()
+		e.Enabled = false
+		task.delay(dur * 0.36, function()
+			spin:Disconnect()
+			core:Destroy()
+			disc:Destroy()
+		end)
+	end)
+end
+
+local function ensureTrail(e: Entry, color: Color3)
+	if e.trail then
+		return
+	end
+	local body = e.bones.Body and e.bones.Body.part
+	if not body then
+		return
+	end
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, body.Size.Y * 0.3, 0)
+	a0.Parent = body
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -body.Size.Y * 0.3, 0)
+	a1.Parent = body
+	local tr = Instance.new("Trail")
+	tr.Attachment0 = a0
+	tr.Attachment1 = a1
+	tr.Color = ColorSequence.new(color, Color3.new(1, 1, 1))
+	tr.LightEmission = 1
+	tr.Transparency = NumberSequence.new(0.2, 1)
+	tr.Lifetime = 0.7
+	tr.Enabled = false
+	tr.Parent = body
+	e.trail = tr
+end
+
 local function pickTarget(e: Entry): Vector3
-	for _ = 1, 10 do
-		local a = e.rnd:NextNumber() * math.pi * 2
-		local d = e.inner + e.rnd:NextNumber() * (e.radius - e.inner)
+	local cur = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
+	local curA = math.atan2(cur.Z, cur.X)
+	for _ = 1, 12 do
+		local a = curA + (e.rnd:NextNumber() - 0.5) * math.pi * 1.1
+		local d = e.inner + 2 + e.rnd:NextNumber() * math.max(1, e.radius - e.inner - 4)
 		local p = e.home + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)
 		if (p - e.pos).Magnitude > 6 then
 			return Vector3.new(p.X, e.pos.Y, p.Z)
@@ -29,11 +174,29 @@ local function track(model: Model)
 	local base = model:GetAttribute("BaseCF")
 	if typeof(base) ~= "CFrame" then return end
 	local parts, rel = {}, {}
+	local bones: { [string]: Bone } = {}
+	local boneList: { Bone } = {}
+	local scale = 1
 	for _, p in model:GetDescendants() do
 		if p:IsA("BasePart") then
 			table.insert(parts, p)
-			table.insert(rel, base:ToObjectSpace(p.CFrame))
+			local r = base:ToObjectSpace(p.CFrame)
+			table.insert(rel, r)
+			local joint = p:GetAttribute("Joint")
+			local restSize = p:GetAttribute("RestSize")
+			if p.Parent == model and typeof(joint) == "Vector3" and typeof(restSize) == "Vector3" then
+				scale = p.Size.X / math.max(restSize.X, 0.001)
+				local b: Bone = {
+					part = p, name = p.Name, rel = r, joint = joint, size = p.Size,
+					side = if r.Position.X >= 0 then 1 else -1, follow = p:GetAttribute("Follow") :: string?,
+				}
+				bones[p.Name] = b
+				table.insert(boneList, b)
+			end
 		end
+	end
+	for _, b in boneList do
+		b.joint *= scale
 	end
 	local label = model:FindFirstChild("Text", true) :: TextLabel?
 	local home = model:GetAttribute("Home")
@@ -41,6 +204,8 @@ local function track(model: Model)
 	for k = 1, #model.Name do
 		seed = (seed * 31 + string.byte(model.Name, k)) % 1000003
 	end
+	local kind = (model:GetAttribute("Rarity") :: string?) or ""
+	local sp = SPECIES[kind]
 	local e: Entry = {
 		model = model, parts = parts, rel = rel, base = base, seed = (seed % 1000) / 100,
 		float = model:GetAttribute("Float") == true, egg = model:GetAttribute("Egg") == true,
@@ -52,10 +217,17 @@ local function track(model: Model)
 		inner = (model:GetAttribute("Inner") :: number?) or 10,
 		pos = base.Position, heading = base.LookVector, target = base.Position,
 		pause = 0, speed = 0, rnd = Random.new(seed),
+		kind = kind, bones = bones, boneList = boneList, scale = scale, phase = 0,
+		mode = "walk", st = 0, nextSpecial = 0, alt = 0, lastSc = 1, hidden = false,
+		orbitA = 0, orbitR = 0, trail = nil, gui = model:FindFirstChildWhichIsA("BillboardGui", true), extra = {},
 	}
-	e.speed = 3.5 + e.rnd:NextNumber() * 3
+	e.speed = (if sp then sp.speed else 4) * (0.85 + e.rnd:NextNumber() * 0.3)
 	e.pause = e.rnd:NextNumber() * 2
+	e.nextSpecial = os.clock() + 3 + e.rnd:NextNumber() * ((if sp then sp.every else 12))
 	e.target = pickTarget(e)
+	if sp and sp.trail then
+		ensureTrail(e, sp.trail)
+	end
 	entries[model] = e
 	model.AncestryChanged:Connect(function()
 		if not model:IsDescendantOf(workspace) then
@@ -107,6 +279,299 @@ task.spawn(function()
 	end
 end)
 
+local function stepWalk(e: Entry, dt: number, speedMul: number): boolean
+	local to = e.target - e.pos
+	to = Vector3.new(to.X, 0, to.Z)
+	local d = to.Magnitude
+	if d < 0.8 then
+		return false
+	end
+	local dir = to / d
+	local rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
+	local rm = rel.Magnitude
+	if rm < e.inner + 2.5 and rm > 0.01 and dir:Dot(rel / rm) < 0.2 then
+		local tan = Vector3.new(-rel.Z, 0, rel.X) / rm
+		if tan:Dot(to) < 0 then
+			tan = -tan
+		end
+		dir = (tan + rel / rm * 0.25).Unit
+	end
+	e.heading = e.heading:Lerp(dir, math.min(1, dt * 5))
+	if e.heading.Magnitude < 0.01 then e.heading = dir end
+	e.heading = e.heading.Unit
+	e.pos += e.heading * math.min(d, e.speed * speedMul * dt)
+	rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
+	if rel.Magnitude < e.inner and rel.Magnitude > 0.01 then
+		e.pos = Vector3.new(e.home.X, e.pos.Y, e.home.Z) + rel.Unit * e.inner
+	elseif rel.Magnitude > e.radius - 1.5 then
+		e.pos = Vector3.new(e.home.X, e.pos.Y, e.home.Z) + rel.Unit * (e.radius - 1.5)
+		e.target = pickTarget(e)
+	end
+	return true
+end
+
+local function R(P: { [string]: Vector3 }, name: string, pitch: number, yaw: number?, roll: number?)
+	local v = P[name]
+	P[name] = (v or Vector3.zero) + Vector3.new(pitch, yaw or 0, roll or 0)
+end
+
+local LEGS4 = { LegFL = 1, LegBR = 1, LegFR = -1, LegBL = -1 }
+
+local function legs(e: Entry, P: { [string]: Vector3 }, phase: number, amp: number)
+	local s = math.sin(phase) * amp
+	for n, sg in LEGS4 do
+		if e.bones[n] then R(P, n, s * sg) end
+	end
+	if e.bones.LegF then R(P, "LegF", s) end
+	if e.bones.LegB then R(P, "LegB", -s) end
+	if e.bones.LegsF then R(P, "LegsF", s) end
+	if e.bones.LegsB then R(P, "LegsB", -s) end
+	if e.bones.LegL then R(P, "LegL", s) end
+	if e.bones.LegR then R(P, "LegR", -s) end
+	if e.bones.Legs then R(P, "Legs", s * 0.3) end
+end
+
+local function wings(e: Entry, P: { [string]: Vector3 }, flap: number)
+	for _, n in { "WingL", "WingR", "FinL", "FinR" } do
+		local b = e.bones[n]
+		if b then R(P, n, 0, 0, flap * b.side) end
+	end
+end
+
+local function startSpecial(e: Entry)
+	local sp = SPECIES[e.kind]
+	if not sp then return end
+	e.mode = sp.special
+	e.st = 0
+	e.extra = {}
+	local rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
+	e.orbitA = math.atan2(rel.Z, rel.X)
+	e.orbitR = math.clamp(rel.Magnitude, e.inner + 4, math.max(e.inner + 4, e.radius - 5))
+	if e.trail and (e.mode == "zoomies" or e.mode == "fly" or e.mode == "soar") then
+		e.trail.Enabled = true
+	end
+end
+
+local function endSpecial(e: Entry)
+	e.mode = "walk"
+	e.pause = 0.5 + e.rnd:NextNumber() * 1.5
+	local sp = SPECIES[e.kind]
+	e.nextSpecial = os.clock() + (if sp then sp.every else 12) * (0.7 + e.rnd:NextNumber() * 0.8)
+	if e.trail then e.trail.Enabled = false end
+	e.target = pickTarget(e)
+end
+
+local function orbit(e: Entry, dt: number, speed: number, height: number, k: number): number
+	e.orbitA += dt * speed / math.max(e.orbitR, 4)
+	local p = e.home + Vector3.new(math.cos(e.orbitA) * e.orbitR, 0, math.sin(e.orbitA) * e.orbitR)
+	local tan = Vector3.new(-math.sin(e.orbitA), 0, math.cos(e.orbitA))
+	local flat = Vector3.new(p.X, e.pos.Y, p.Z)
+	e.pos = e.pos:Lerp(flat, math.min(1, dt * 3 * (0.3 + k)))
+	e.heading = e.heading:Lerp(tan, math.min(1, dt * 4)).Unit
+	return height
+end
+
+local function animate(e: Entry, dt: number, s: number): (number, number, number, number, { [string]: Vector3 }, number)
+	local P: { [string]: Vector3 } = {}
+	local sp = SPECIES[e.kind]
+	local gait = if sp then sp.gait else "walk"
+	local h, pitch, roll, sc, tuck = 0, 0, 0, 1, 0
+	local moving = false
+
+	if e.mode == "walk" then
+		if e.pause > 0 then
+			e.pause -= dt
+			if os.clock() >= e.nextSpecial then
+				startSpecial(e)
+			end
+		else
+			moving = stepWalk(e, dt, 1)
+			if not moving then
+				e.pause = 0.8 + e.rnd:NextNumber() * 3
+				e.target = pickTarget(e)
+			end
+		end
+	else
+		e.st += dt
+	end
+
+	local stride = if gait == "run" then 13 elseif gait == "hop" then 7 else 9
+	if moving then
+		e.phase += dt * stride * math.clamp(e.speed / 4, 0.4, 1.6)
+	end
+
+	if gait == "hop" then
+		if moving then
+			h = math.abs(math.sin(e.phase)) * 1.4
+			local k = math.sin(e.phase * 2)
+			R(P, "LegF", -k * 0.5)
+			R(P, "LegB", k * 0.6)
+			pitch = -math.cos(e.phase) * 0.12
+		end
+		R(P, "EarL", math.sin(s * 2) * 0.12, 0, -0.1 + (if moving then math.cos(e.phase) * 0.25 else 0))
+		R(P, "EarR", math.sin(s * 2 + 1) * 0.12, 0, 0.1 - (if moving then math.cos(e.phase) * 0.25 else 0))
+	elseif gait == "swim" then
+		h = 1.5 + math.sin(s * 1.2) * 0.6
+		pitch = math.sin(s * 1.6) * 0.06
+		R(P, "Tail", math.sin(s * 2.6) * 0.45)
+		wings(e, P, math.sin(s * 1.8) * 0.4)
+	elseif gait == "fly" then
+		h = 1.3 + math.sin(s * 1.8) * 0.5
+		wings(e, P, math.sin(s * (if moving then 7 else 3.5)) * (if moving then 0.7 else 0.35))
+		R(P, "Tail", math.sin(s * 2) * 0.2)
+		if moving then pitch = -0.08 end
+	else
+		if moving then
+			legs(e, P, e.phase, if gait == "run" then 0.75 else 0.5)
+			h = math.abs(math.sin(e.phase)) * (if gait == "run" then 0.35 else 0.15)
+			roll = math.sin(e.phase) * 0.03
+		end
+		if gait == "prowl" then
+			h += 0.9 + math.sin(s * 1.5) * 0.3
+		end
+	end
+	if gait ~= "swim" then
+		R(P, "Tail", 0, math.sin(s * (if moving then 7 else 2.5)) * (if moving then 0.35 else 0.25))
+	end
+	if not moving and e.mode == "walk" then
+		R(P, "Head", math.sin(s * 0.9) * 0.06, math.sin(s * 0.45) * 0.45)
+		wings(e, P, 0.15 + math.sin(s * 1.5) * 0.08)
+	else
+		R(P, "Head", math.sin(e.phase * 2) * 0.05)
+	end
+	sc = 1 + math.sin(s * 2.2) * 0.012
+
+	local t = e.st
+	local D = DURATION[e.mode] or 0
+	local body = e.bones.Body and e.bones.Body.part
+	local bodyPos = if body then body.Position else e.pos
+	if e.mode == "superHop" then
+		local n = math.floor(t / 1.05)
+		local k = (t % 1.05) / 1.05
+		h = arc(k) * (3 + n * 2.2)
+		R(P, "LegF", -arc(k) * 0.7)
+		R(P, "LegB", arc(k) * 0.9)
+		if n == 2 then
+			pitch = -k * math.pi * 2
+		end
+		if k < 0.06 and not e.extra["h" .. n] then
+			e.extra["h" .. n] = true
+			ring(Vector3.new(e.pos.X, e.home.Y + 0.3, e.pos.Z), Color3.fromRGB(220, 230, 255), 1, 6 + n * 2, 0.5)
+		end
+	elseif e.mode == "shell" then
+		tuck = ease(t / 0.4) * (1 - ease((t - (D - 0.6)) / 0.5))
+		roll = math.sin(t * 9) * 0.04 * tuck
+		if t > 1.4 and t < D - 0.8 then
+			R(P, "Head", 0, math.sin(t * 5) * 0.4)
+			tuck *= 0.85
+		end
+	elseif e.mode == "zoomies" then
+		orbit(e, dt, 18, 0, 1)
+		e.phase += dt * 16
+		legs(e, P, e.phase, 0.9)
+		h = math.abs(math.sin(e.phase)) * 0.4
+		roll = -0.18
+		if math.floor(t * 6) ~= math.floor((t - dt) * 6) then
+			burst(bodyPos, Color3.fromRGB(255, 200, 120), 4, 3, 0.5)
+		end
+	elseif e.mode == "howl" then
+		local k = ease(t / 0.5) * (1 - ease((t - (D - 0.5)) / 0.5))
+		pitch = 0.35 * k
+		R(P, "Head", 0.75 * k)
+		R(P, "LegBL", -0.9 * k)
+		R(P, "LegBR", -0.9 * k)
+		R(P, "Tail", -0.4 * k)
+		local head = e.bones.Head and e.bones.Head.part
+		if t > 0.6 and t < D - 0.6 and math.floor(t / 0.5) ~= math.floor((t - dt) / 0.5) and head then
+			ring(head.Position + Vector3.new(0, 1, 0), Color3.fromRGB(170, 120, 255), 1, 9, 0.9, 4)
+		end
+	elseif e.mode == "roar" then
+		local crouch = ease(t / 0.5) * (1 - ease((t - 0.7) / 0.2))
+		local roar = ease((t - 0.7) / 0.15) * (1 - ease((t - (D - 0.5)) / 0.5))
+		pitch = -0.15 * crouch + 0.12 * roar
+		h = -0.3 * crouch
+		R(P, "Head", -0.2 * crouch + 0.35 * roar)
+		R(P, "Tail", 0.6 * roar, math.sin(t * 20) * 0.3 * roar)
+		sc += math.sin(t * 40) * 0.015 * roar
+		if t >= 0.75 and not e.extra.roar then
+			e.extra.roar = true
+			local head = e.bones.Head and e.bones.Head.part
+			local hp = if head then head.Position else bodyPos
+			burst(hp, Color3.fromRGB(255, 150, 40), 40, 14, 1.2)
+			ring(hp, Color3.fromRGB(255, 190, 80), 2, 14, 0.6)
+			ring(Vector3.new(e.pos.X, e.home.Y + 0.3, e.pos.Z), Color3.fromRGB(255, 120, 40), 2, 16, 0.7)
+		end
+	elseif e.mode == "fly" or e.mode == "soar" then
+		local top = if e.mode == "soar" then 15 else 12
+		local up = ease(t / 1.3)
+		local down = ease((t - (D - 1.5)) / 1.5)
+		local k = up * (1 - down)
+		orbit(e, dt, if e.mode == "soar" then 11 else 9, top, k)
+		h = top * k + math.sin(t * 2.4) * 0.8 * k + (if gait == "fly" then 1.3 else 0)
+		wings(e, P, math.sin(t * 9) * 0.9 * (0.4 + k))
+		pitch = -0.15 * k
+		roll = -0.25 * k
+		for n in LEGS4 do
+			if e.bones[n] then R(P, n, 0.6 * k) end
+		end
+		if e.bones.LegL then R(P, "LegL", 0.6 * k) end
+		if e.bones.LegR then R(P, "LegR", 0.6 * k) end
+		if t < 0.15 and not e.extra.lift then
+			e.extra.lift = true
+			ring(Vector3.new(e.pos.X, e.home.Y + 0.3, e.pos.Z), Color3.fromRGB(220, 230, 255), 2, 12, 0.6)
+		end
+		if down > 0.95 and not e.extra.land then
+			e.extra.land = true
+			ring(Vector3.new(e.pos.X, e.home.Y + 0.3, e.pos.Z), Color3.fromRGB(220, 230, 255), 2, 10, 0.5)
+		end
+	elseif e.mode == "breach" then
+		local k = math.clamp(t / D, 0, 1)
+		h += arc(k) * 9
+		pitch = math.cos(k * math.pi) * 0.7
+		e.pos += e.heading * dt * 5
+		if not e.extra.splash and k > 0.92 then
+			e.extra.splash = true
+			burst(bodyPos, Color3.fromRGB(150, 230, 255), 50, 16, 0.8)
+			ring(Vector3.new(e.pos.X, e.home.Y + 0.4, e.pos.Z), Color3.fromRGB(150, 230, 255), 3, 16, 0.8)
+		end
+		local rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
+		if rel.Magnitude > e.radius - 3 then
+			e.heading = -e.heading
+		end
+	elseif e.mode == "blackhole" then
+		if not e.extra.open then
+			e.extra.open = true
+			blackHole(bodyPos, true, 1.6)
+		end
+		if t < 1.0 then
+			sc = 1 - ease((t - 0.35) / 0.6)
+			h += t * 0.6
+			pitch = 0
+			e.heading = (CFrame.Angles(0, dt * 12 * t, 0) * CFrame.lookAt(Vector3.zero, e.heading)).LookVector
+		elseif t < 1.6 then
+			sc = 0
+			if not e.extra.jump then
+				e.extra.jump = true
+				local a = e.rnd:NextNumber() * math.pi * 2
+				local d = e.inner + 4 + e.rnd:NextNumber() * math.max(1, e.radius - e.inner - 8)
+				e.pos = Vector3.new(e.home.X + math.cos(a) * d, e.pos.Y, e.home.Z + math.sin(a) * d)
+				blackHole(e.pos + Vector3.new(0, 2.2, 0), true, 2.0)
+			end
+		else
+			sc = ease((t - 1.6) / 0.7)
+			e.heading = (CFrame.Angles(0, -dt * 10 * (1 - sc), 0) * CFrame.lookAt(Vector3.zero, e.heading)).LookVector
+			if not e.extra.pop and sc > 0.95 then
+				e.extra.pop = true
+				burst(bodyPos, Color3.fromRGB(190, 120, 255), 25, 8, 0.6)
+			end
+		end
+	end
+	if e.mode ~= "walk" and t >= D then
+		endSpecial(e)
+	end
+	return h, pitch, roll, sc, P, tuck
+end
+
 local t = 0
 local lastLabel = 0
 RunService.RenderStepped:Connect(function(dt)
@@ -132,38 +597,76 @@ RunService.RenderStepped:Connect(function(dt)
 			if updateLabels and e.label then
 				e.label.Text = if left > 0 then e.name .. "\nNace en " .. mmss(left) else e.name .. "\n¡Naciendo!"
 			end
+		elseif e.wander and e.bones.Body then
+			if far then
+				if e.mode == "walk" and e.pause <= 0 and not stepWalk(e, dt, 1) then
+					e.pause = 1 + e.rnd:NextNumber() * 3
+					e.target = pickTarget(e)
+				elseif e.pause > 0 then
+					e.pause -= dt
+				end
+				continue
+			end
+			local h, pitch, roll, sc, P, tuck = animate(e, dt, s)
+			local hidden = sc < 0.03
+			if hidden ~= e.hidden then
+				e.hidden = hidden
+				for _, p in e.parts do
+					p.LocalTransparencyModifier = if hidden then 1 else 0
+				end
+				if e.gui then e.gui.Enabled = not hidden end
+			end
+			if hidden then
+				continue
+			end
+			sc = math.max(sc, 0.03)
+			local rootCF = CFrame.lookAt(e.pos, e.pos + e.heading) * CFrame.new(0, h, 0)
+			local bj = e.bones.Body.joint
+			local bodyT = CFrame.new(bj * sc) * CFrame.Angles(pitch, 0, roll) * CFrame.new(-bj * sc)
+			local xf: { [string]: CFrame } = {}
+			local cfs = table.create(#e.parts)
+			local partsOut = table.create(#e.parts)
+			local bodyRel = e.bones.Body.rel.Position
+			for _, b in e.boneList do
+				if b.follow then continue end
+				local r = P[b.name]
+				local j = b.joint * sc
+				local m = bodyT
+				if r then
+					m = bodyT * CFrame.new(j) * CFrame.Angles(r.X, r.Y, r.Z) * CFrame.new(-j)
+				end
+				if tuck > 0 and b.name ~= "Body" then
+					m = m * CFrame.new((bodyRel - b.rel.Position) * 0.55 * tuck * sc)
+				end
+				xf[b.name] = m
+			end
+			for _, b in e.boneList do
+				local m = xf[b.follow or b.name] or bodyT
+				table.insert(partsOut, b.part)
+				table.insert(cfs, rootCF * m * CFrame.new(b.rel.Position * sc) * b.rel.Rotation)
+			end
+			if math.abs(sc - e.lastSc) > 0.004 then
+				e.lastSc = sc
+				for _, b in e.boneList do
+					b.part.Size = b.size * sc
+				end
+			end
+			workspace:BulkMoveTo(partsOut, cfs, Enum.BulkMoveMode.FireCFrameChanged)
+			continue
 		elseif e.wander then
-			-- caminar por el corral
 			local moving = false
 			if e.pause > 0 then
 				e.pause -= dt
 			else
-				local to = e.target - e.pos
-				local d = to.Magnitude
-				if d < 0.8 then
+				moving = stepWalk(e, dt, 1)
+				if not moving then
 					e.pause = 0.8 + e.rnd:NextNumber() * 3
 					e.target = pickTarget(e)
-				else
-					local dir = to / d
-					e.heading = e.heading:Lerp(dir, math.min(1, dt * 4))
-					if e.heading.Magnitude < 0.01 then e.heading = dir end
-					e.heading = e.heading.Unit
-					e.pos += e.heading * math.min(d, e.speed * dt)
-					-- no entrar a la casita
-					local rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
-					if rel.Magnitude < e.inner then
-						e.pos = Vector3.new(e.home.X, e.pos.Y, e.home.Z) + rel.Unit * e.inner
-						e.target = pickTarget(e)
-					end
-					moving = true
 				end
 			end
 			if far then continue end
-			local hop = if moving then math.abs(math.sin(s * 9)) * 0.45 else math.abs(math.sin(s * 1.2)) * 0.06
-			local bob = if e.float then math.sin(s * 1.6) * 0.5 + 0.6 else 0
-			local tilt = if moving then math.sin(s * 9) * 0.06 else 0
-			local look = if moving then 0 else math.sin(s * 0.5) * 0.4
-			root = CFrame.lookAt(e.pos, e.pos + e.heading) * CFrame.new(0, hop + bob, 0) * CFrame.Angles(0, look, tilt)
+			local hop = if moving then math.abs(math.sin(s * 9)) * 0.45 else 0
+			root = CFrame.lookAt(e.pos, e.pos + e.heading) * CFrame.new(0, hop, 0)
 		else
 			if far then continue end
 			local bob = if e.float then math.sin(s * 1.6) * 0.5 + 0.3 else math.abs(math.sin(s * 1.2)) * 0.06

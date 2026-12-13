@@ -1001,6 +1001,15 @@ handlers.tp = function(player, p, msg)
 		if cf then
 			char:PivotTo(cf)
 		end
+	elseif msg.where == "giant" then
+		local spot = workspace:GetAttribute("GiantSpot")
+		if typeof(spot) == "Vector3" and (workspace:GetAttribute("GiantAt") or workspace:GetAttribute("GiantActive")) then
+			-- quedar a un lado del cráter, mirando hacia él
+			local from = spot - spot.Unit * 70
+			char:PivotTo(CFrame.lookAt(from + Vector3.new(0, 8, 0), spot + Vector3.new(0, 8, 0)))
+		else
+			char:PivotTo(HUB_CF)
+		end
 	elseif msg.where == "hub" or msg.where == "arena" then
 		char:PivotTo(HUB_CF)
 	end

@@ -72,6 +72,20 @@ local function button(parent: Instance, text: string, color: Color3, textColor: 
 	b.TextSize = 15
 	b.AutoButtonColor = true
 	corner(b, 10)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190))
+	g.Rotation = 90
+	g.Parent = b
+	local bs = Instance.new("UIStroke")
+	bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bs.Thickness = 2
+	bs.Color = color:Lerp(Color3.new(1, 1, 1), 0.3)
+	bs.Transparency = 0.2
+	bs.Parent = b
+	b:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+		bs.Color = b.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.3)
+	end)
+	b.Font = Enum.Font.FredokaOne
 	b.Parent = parent
 	return b
 end
@@ -232,7 +246,7 @@ giantGo.Visible = false
 corner(giantGo, 12)
 giantGo.Parent = gui
 giantGo.Activated:Connect(function()
-	act({ a = "tp", where = "hub" })
+	act({ a = "tp", where = "giant" })
 end)
 zooBtn.BackgroundColor3 = Color3.fromRGB(70, 50, 140)
 local giftBadge = Instance.new("TextLabel")
@@ -273,6 +287,13 @@ local panels: { [string]: Panel } = {}
 local openName: string? = nil
 local renderers: { [string]: () -> () } = {}
 
+local PANEL_ACCENT: { [string]: Color3 } = {
+	armory = Color3.fromRGB(255, 110, 70),
+	market = Color3.fromRGB(240, 170, 40),
+	pets = Color3.fromRGB(60, 190, 110),
+	upgrades = Color3.fromRGB(255, 140, 50),
+	gifts = Color3.fromRGB(255, 85, 160),
+}
 local function makePanel(name: string, titleText: string): Panel
 	local f = Instance.new("Frame")
 	f.Name = name .. "Panel"
@@ -288,15 +309,66 @@ local function makePanel(name: string, titleText: string): Panel
 	size.MinSize = Vector2.new(320, 300)
 	size.Parent = f
 	f.Parent = gui
-	local title = label(f, titleText, 26, TEXT, Enum.Font.GothamBlack)
-	title.Position = UDim2.fromOffset(22, 14)
+	local accent = PANEL_ACCENT[name] or Color3.fromRGB(140, 110, 255)
+	f.BackgroundColor3 = Color3.new(1, 1, 1)
+	local fg = Instance.new("UIGradient")
+	fg.Color = ColorSequence.new(Color3.fromRGB(48, 40, 100), Color3.fromRGB(18, 15, 40))
+	fg.Rotation = 90
+	fg.Parent = f
+	local fs = f:FindFirstChildOfClass("UIStroke")
+	if fs then
+		fs.Color = accent
+		fs.Thickness = 3
+	end
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Position = UDim2.fromOffset(8, 8)
+	header.Size = UDim2.new(1, -16, 0, 62)
+	header.BackgroundColor3 = accent
+	corner(header, 14)
+	header.Parent = f
+	local hg = Instance.new("UIGradient")
+	hg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 170))
+	hg.Rotation = 90
+	hg.Parent = header
+	local shine = Instance.new("Frame")
+	shine.Position = UDim2.fromOffset(12, 5)
+	shine.Size = UDim2.new(1, -24, 0, 3)
+	shine.BackgroundColor3 = Color3.new(1, 1, 1)
+	shine.BackgroundTransparency = 0.55
+	shine.BorderSizePixel = 0
+	corner(shine, 2)
+	shine.Parent = header
+	for k = 1, 7 do
+		local st = Instance.new("Frame")
+		local sz = 2 + (k % 3)
+		st.AnchorPoint = Vector2.new(0.5, 0.5)
+		st.Position = UDim2.new(0.55 + k * 0.045, 0, 0.25 + ((k * 37) % 50) / 100, 0)
+		st.Size = UDim2.fromOffset(sz, sz)
+		st.BackgroundColor3 = Color3.new(1, 1, 1)
+		st.BackgroundTransparency = 0.3 + (k % 3) * 0.15
+		st.BorderSizePixel = 0
+		corner(st, 3)
+		st.Parent = header
+	end
+	local title = label(f, titleText, 28, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	title.Position = UDim2.fromOffset(24, 12)
+	title.ZIndex = 2
+	local tstroke = Instance.new("UIStroke")
+	tstroke.Color = accent:Lerp(Color3.new(0, 0, 0), 0.65)
+	tstroke.Thickness = 2.5
+	tstroke.Parent = title
 	title.Size = UDim2.new(1, -90, 0, 32)
-	local sub = label(f, "", 14, MUTED)
-	sub.Position = UDim2.fromOffset(22, 46)
+	local sub = label(f, "", 14, Color3.fromRGB(255, 255, 255))
+	sub.TextTransparency = 0.12
+	sub.Position = UDim2.fromOffset(24, 44)
+	sub.ZIndex = 2
 	sub.Size = UDim2.new(1, -90, 0, 20)
-	local close = button(f, "X", BG2, TEXT)
+	local close = button(f, "X", Color3.fromRGB(235, 70, 95), Color3.new(1, 1, 1))
 	close.AnchorPoint = Vector2.new(1, 0)
-	close.Position = UDim2.new(1, -14, 0, 14)
+	close.Position = UDim2.new(1, -18, 0, 18)
+	close.ZIndex = 3
+	corner(close, 21)
 	close.Size = UDim2.fromOffset(42, 42)
 	close.TextSize = 18
 	close.Activated:Connect(function()
@@ -593,76 +665,356 @@ end
 -- ===== Mejoras =====
 local upPanel = makePanel("upgrades", "Mejoras")
 
--- ===== Armería Estelar =====
+-- ===== Armería Estelar: carrusel con el arma en grande girando =====
 local armoryPanel = makePanel("armory", "Armería Estelar")
 do
-	local l = Instance.new("UIListLayout")
-	l.Padding = UDim.new(0, 10)
-	l.Parent = armoryPanel.body
+	armoryPanel.frame.Size = UDim2.new(0, 760, 0.82, 0)
+	local sc = armoryPanel.frame:FindFirstChildOfClass("UISizeConstraint")
+	if sc then
+		sc.MaxSize = Vector2.new(760, 560)
+		sc.MinSize = Vector2.new(330, 420)
+	end
+	armoryPanel.body.Size = UDim2.new(1, -44, 1, -98)
 end
+local weaponModels = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("WeaponModels")
+local armoryIdx: number? = nil
+local armorySpin: RBXScriptConnection? = nil
+local armoryBuyRefresh: (() -> ())? = nil
+
+local function shade(c: Color3, k: number): Color3
+	return c:Lerp(Color3.new(0, 0, 0), k)
+end
+
+local function statBar(parent: Instance, y: number, name: string, valueText: string, fill: number, color: Color3, delta: string?)
+	local row = Instance.new("Frame")
+	row.BackgroundTransparency = 1
+	row.Position = UDim2.new(0, 0, 0, y)
+	row.Size = UDim2.new(1, 0, 0, 40)
+	row.Parent = parent
+	local n = label(row, name, 14, MUTED, Enum.Font.GothamBold)
+	n.Size = UDim2.new(0.5, 0, 0, 18)
+	local v = label(row, valueText, 15, TEXT, Enum.Font.GothamBlack)
+	v.AnchorPoint = Vector2.new(1, 0)
+	v.Position = UDim2.new(1, 0, 0, 0)
+	v.Size = UDim2.new(0.5, 0, 0, 18)
+	v.TextXAlignment = Enum.TextXAlignment.Right
+	if delta then
+		v.RichText = true
+		v.Text = valueText .. "  <font color=\"#5CE08C\">" .. delta .. "</font>"
+	end
+	local track = Instance.new("Frame")
+	track.Position = UDim2.fromOffset(0, 22)
+	track.Size = UDim2.new(1, 0, 0, 12)
+	track.BackgroundColor3 = Color3.fromRGB(14, 12, 30)
+	corner(track, 6)
+	track.Parent = row
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.fromScale(0, 1)
+	bar.BackgroundColor3 = color
+	corner(bar, 6)
+	bar.Parent = track
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190))
+	g.Rotation = 90
+	g.Parent = bar
+	TweenService:Create(bar, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = UDim2.fromScale(math.clamp(fill, 0.05, 1), 1),
+	}):Play()
+end
+
+local function roundButton(parent: Instance, text: string, color: Color3): TextButton
+	local b = button(parent, text, color, Color3.new(1, 1, 1))
+	b.Size = UDim2.fromOffset(46, 46)
+	b.TextSize = 30
+	b.ZIndex = 5
+	corner(b, 23)
+	return b
+end
+
 renderers.armory = function()
 	if not state then return end
 	local body = armoryPanel.body
+	body.ScrollingEnabled = false
+	body.AutomaticCanvasSize = Enum.AutomaticSize.None
+	body.CanvasSize = UDim2.new()
+	if armorySpin then
+		armorySpin:Disconnect()
+		armorySpin = nil
+	end
 	for _, c in body:GetChildren() do
-		if c:IsA("Frame") then c:Destroy() end
+		c:Destroy()
 	end
 	local owned = state.weapons or { scrap = true }
 	local current = state.weapon or "scrap"
 	local cw = Eco.WEAPON_BY_ID[current]
-	armoryPanel.sub.Text = "Tienes: " .. cw.name .. "  •  daño " .. cw.damage .. "  •  compra en orden"
-	local coins = coinsValue()
-	for i, w in Eco.WEAPONS do
-		local f = Instance.new("Frame")
-		f.Size = UDim2.new(1, -8, 0, 84)
-		f.BackgroundColor3 = BG2
-		f.LayoutOrder = i
-		corner(f, 12)
-		stroke(f, w.color, if current == w.id then 3 else 1.5)
-		f.Parent = body
-		local chipC = Instance.new("Frame")
-		chipC.Position = UDim2.fromOffset(12, 14)
-		chipC.Size = UDim2.fromOffset(56, 56)
-		chipC.BackgroundColor3 = w.color
-		corner(chipC, 12)
-		chipC.Parent = f
-		local num = label(chipC, tostring(i), 26, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
-		num.Size = UDim2.fromScale(1, 1)
-		local t = label(f, w.name, 18, w.color, Enum.Font.GothamBlack)
-		t.Position = UDim2.fromOffset(80, 10)
-		t.Size = UDim2.new(1, -260, 0, 22)
-		t.TextXAlignment = Enum.TextXAlignment.Left
-		local d = label(f, w.desc, 13, MUTED)
-		d.Position = UDim2.fromOffset(80, 34)
-		d.Size = UDim2.new(1, -260, 0, 16)
-		d.TextXAlignment = Enum.TextXAlignment.Left
-		local st = label(f, string.format("Daño %s  •  Alcance %d  •  %.2fs", tostring(w.damage), w.range, w.cooldown), 13, GOLD)
-		st.Position = UDim2.fromOffset(80, 54)
-		st.Size = UDim2.new(1, -260, 0, 16)
-		st.TextXAlignment = Enum.TextXAlignment.Left
-		local prev = Eco.WEAPONS[i - 1]
-		local text, col, tcol
-		if current == w.id then
-			text, col, tcol = "Equipada", GREEN, nil
-		elseif owned[w.id] then
-			text, col, tcol = "Equipar", Color3.fromRGB(90, 160, 255), nil
-		elseif prev and not owned[prev.id] then
-			text, col, tcol = "Bloqueada", BG, MUTED
-		else
-			local can = coins ~= nil and coins.Value >= w.price
-			text, col, tcol = "★ " .. Eco.format(w.price), if can then GOLD else BG, if can then nil else MUTED
-		end
-		local b = button(f, text, col, tcol)
-		b.AnchorPoint = Vector2.new(1, 0.5)
-		b.Position = UDim2.new(1, -12, 0.5, 0)
-		b.Size = UDim2.fromOffset(160, 50)
-		b.TextSize = 17
-		b.Activated:Connect(function()
-			if current ~= w.id then
-				act({ a = "buyWeapon", id = w.id })
+	if not armoryIdx then
+		armoryIdx = (cw :: any).index or 1
+		for i, w in Eco.WEAPONS do
+			if not owned[w.id] then
+				armoryIdx = i
+				break
 			end
+		end
+	end
+	local i = math.clamp(armoryIdx :: number, 1, #Eco.WEAPONS)
+	local w = Eco.WEAPONS[i]
+	local prev = Eco.WEAPONS[i - 1]
+	local locked = prev ~= nil and not owned[prev.id] and not owned[w.id]
+	armoryPanel.sub.Text = string.format("Arma %d de %d   •   equipada: %s", i, #Eco.WEAPONS, cw.name)
+
+	local autoScale = armoryPanel.frame:FindFirstChild("AutoScale") :: UIScale?
+	local W = body.AbsoluteSize.X / (if autoScale then autoScale.Scale else 1)
+	local stacked = W < 520
+
+	local stage = Instance.new("Frame")
+	stage.Size = if stacked then UDim2.new(1, -8, 0.48, 0) else UDim2.new(0.52, 0, 1, -34)
+	stage.BackgroundColor3 = shade(w.color, 0.55)
+	corner(stage, 16)
+	stage.Parent = body
+	local sg = Instance.new("UIGradient")
+	sg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(70, 60, 110))
+	sg.Rotation = 90
+	sg.Parent = stage
+	local glow = Instance.new("Frame")
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.Position = UDim2.fromScale(0.5, 0.47)
+	glow.Size = UDim2.fromScale(0.78, 0.78)
+	glow.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	glow.BackgroundColor3 = w.color
+	glow.BackgroundTransparency = 0.55
+	corner(glow, 999)
+	glow.Parent = stage
+	local gg = Instance.new("UIGradient")
+	gg.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.6, 0.6), NumberSequenceKeypoint.new(1, 1) })
+	gg.Rotation = 90
+	gg.Parent = glow
+	local pedestal = Instance.new("Frame")
+	pedestal.AnchorPoint = Vector2.new(0.5, 0.5)
+	pedestal.Position = UDim2.fromScale(0.5, 0.8)
+	pedestal.Size = UDim2.fromScale(0.46, 0.045)
+	pedestal.BackgroundColor3 = w.color
+	pedestal.BackgroundTransparency = 0.55
+	corner(pedestal, 999)
+	pedestal.Parent = stage
+	local ps = Instance.new("UIStroke")
+	ps.Color = Color3.new(1, 1, 1)
+	ps.Transparency = 0.4
+	ps.Thickness = 2
+	ps.Parent = pedestal
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.fromScale(1, 1)
+	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(170, 165, 200)
+	vp.LightColor = Color3.new(1, 1, 1)
+	vp.LightDirection = Vector3.new(-0.6, -1, -0.5)
+	vp.ImageColor3 = if locked then Color3.fromRGB(70, 65, 95) else Color3.new(1, 1, 1)
+	vp.ZIndex = 2
+	vp.Parent = stage
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 30
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	local src = weaponModels:FindFirstChild(w.id)
+	if src then
+		local m = src:Clone()
+		local bcf, bsize = m:GetBoundingBox()
+		m.WorldPivot = bcf
+		m:PivotTo(CFrame.new())
+		m.Parent = vp
+		local dist = bsize.Magnitude * 2.05
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, bsize.Magnitude * 0.25, dist), Vector3.new(0, -bsize.Magnitude * 0.05, 0))
+		local t0 = os.clock()
+		armorySpin = RunService.RenderStepped:Connect(function()
+			if not stage.Parent or openName ~= "armory" then
+				return
+			end
+			local t = os.clock() - t0
+			m:PivotTo(CFrame.new(0, math.sin(t * 1.6) * bsize.Magnitude * 0.03, 0) * CFrame.Angles(0, t * 0.9, math.sin(t * 0.7) * 0.12))
 		end)
 	end
+	if locked then
+		local lk = label(stage, "🔒", 46, TEXT, Enum.Font.GothamBlack)
+		lk.AnchorPoint = Vector2.new(0.5, 0.5)
+		lk.Position = UDim2.fromScale(0.5, 0.45)
+		lk.Size = UDim2.fromOffset(80, 60)
+		lk.TextXAlignment = Enum.TextXAlignment.Center
+		lk.ZIndex = 3
+	end
+	local badge = label(stage, if owned[w.id] then (if current == w.id then "EQUIPADA" else "TUYA") else "NIVEL " .. i, 13, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	badge.Position = UDim2.fromOffset(12, 12)
+	badge.Size = UDim2.fromOffset(96, 26)
+	badge.TextXAlignment = Enum.TextXAlignment.Center
+	badge.BackgroundTransparency = 0
+	badge.BackgroundColor3 = if owned[w.id] then GREEN else shade(w.color, 0.2)
+	badge.ZIndex = 3
+	corner(badge, 13)
+
+	local left = roundButton(stage, "‹", shade(w.color, 0.15))
+	left.AnchorPoint = Vector2.new(0, 0.5)
+	left.Position = UDim2.new(0, 10, 0.5, 0)
+	local right = roundButton(stage, "›", shade(w.color, 0.15))
+	right.AnchorPoint = Vector2.new(1, 0.5)
+	right.Position = UDim2.new(1, -10, 0.5, 0)
+	left.Activated:Connect(function()
+		armoryIdx = if i <= 1 then #Eco.WEAPONS else i - 1
+		renderers.armory()
+	end)
+	right.Activated:Connect(function()
+		armoryIdx = if i >= #Eco.WEAPONS then 1 else i + 1
+		renderers.armory()
+	end)
+
+	local dots = Instance.new("Frame")
+	dots.AnchorPoint = Vector2.new(0.5, 1)
+	dots.Position = UDim2.new(0.5, 0, 1, -10)
+	dots.Size = UDim2.fromOffset(#Eco.WEAPONS * 22, 14)
+	dots.BackgroundTransparency = 1
+	dots.ZIndex = 3
+	dots.Parent = stage
+	local dl = Instance.new("UIListLayout")
+	dl.FillDirection = Enum.FillDirection.Horizontal
+	dl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	dl.VerticalAlignment = Enum.VerticalAlignment.Center
+	dl.Padding = UDim.new(0, 8)
+	dl.SortOrder = Enum.SortOrder.LayoutOrder
+	dl.Parent = dots
+	for k, ww in Eco.WEAPONS do
+		local d = Instance.new("TextButton")
+		d.Text = ""
+		d.Size = if k == i then UDim2.fromOffset(14, 14) else UDim2.fromOffset(10, 10)
+		d.BackgroundColor3 = if owned[ww.id] then ww.color else Color3.fromRGB(40, 36, 70)
+		d.AutoButtonColor = false
+		d.ZIndex = 4
+		corner(d, 7)
+		local s = Instance.new("UIStroke")
+		s.Color = if k == i then Color3.new(1, 1, 1) else ww.color
+		s.Thickness = if k == i then 2 else 1.5
+		s.Parent = d
+		d.LayoutOrder = k
+		d.Parent = dots
+		d.Activated:Connect(function()
+			armoryIdx = k
+			renderers.armory()
+		end)
+	end
+
+	local info = Instance.new("Frame")
+	info.BackgroundTransparency = 1
+	if stacked then
+		info.Position = UDim2.new(0, 0, 0.48, 10)
+		info.Size = UDim2.new(1, -8, 0.52, -10)
+	else
+		info.Position = UDim2.new(0.52, 18, 0, 0)
+		info.Size = UDim2.new(0.48, -22, 1, -34)
+	end
+	info.Parent = body
+	local nm = label(info, w.name, if stacked then 24 else 28, w.color, Enum.Font.FredokaOne)
+	nm.Size = UDim2.new(1, 0, 0, 34)
+	nm.TextScaled = true
+	local nts = Instance.new("UIStroke")
+	nts.Color = Color3.fromRGB(15, 10, 30)
+	nts.Thickness = 2
+	nts.Parent = nm
+	local ntc = Instance.new("UITextSizeConstraint")
+	ntc.MaxTextSize = 28
+	ntc.Parent = nm
+	local ds = label(info, w.desc, 14, MUTED, Enum.Font.GothamMedium)
+	ds.Position = UDim2.fromOffset(0, 36)
+	ds.Size = UDim2.new(1, 0, 0, 34)
+	ds.TextWrapped = true
+	ds.TextYAlignment = Enum.TextYAlignment.Top
+
+	local maxD = Eco.WEAPONS[#Eco.WEAPONS].damage
+	local maxR = Eco.WEAPONS[#Eco.WEAPONS].range
+	local minC = Eco.WEAPONS[#Eco.WEAPONS].cooldown
+	local function deltaText(a: number, b: number, fmt: string): string?
+		if current == w.id or a <= b then return nil end
+		return "+" .. string.format(fmt, a - b)
+	end
+	local y = if stacked then 70 else 80
+	statBar(info, y, "Daño por disparo", tostring(w.damage), math.log(w.damage + 1) / math.log(maxD + 1), Color3.fromRGB(255, 110, 90),
+		deltaText(w.damage, cw.damage, "%d"))
+	statBar(info, y + 46, "Alcance", w.range .. " m", w.range / maxR, Color3.fromRGB(90, 200, 255), deltaText(w.range, cw.range, "%d"))
+	local rate, crate = 1 / w.cooldown, 1 / cw.cooldown
+	statBar(info, y + 92, "Disparos por segundo", string.format("%.1f", rate), (1 / w.cooldown) / (1 / minC), Color3.fromRGB(255, 210, 90),
+		deltaText(rate, crate, "%.1f"))
+	local hits = math.max(1, math.ceil(Eco.meteorHP(1) / w.damage))
+	local hint = label(info, string.format("Un meteorito común se rompe en %d %s", hits, if hits == 1 then "disparo" else "disparos"), 13, MUTED, Enum.Font.GothamMedium)
+	hint.Position = UDim2.fromOffset(0, y + 140)
+	hint.Size = UDim2.new(1, 0, 0, 16)
+
+	local buy = Instance.new("TextButton")
+	buy.AnchorPoint = Vector2.new(0, 1)
+	buy.Position = UDim2.new(0, 0, 1, 0)
+	buy.Size = UDim2.new(1, 0, 0, 56)
+	buy.Font = Enum.Font.FredokaOne
+	buy.TextSize = 22
+	buy.AutoButtonColor = true
+	corner(buy, 14)
+	buy.Parent = info
+	local bg = Instance.new("UIGradient")
+	bg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(185, 185, 185))
+	bg.Rotation = 90
+	bg.Parent = buy
+	local bs = Instance.new("UIStroke")
+	bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bs.Thickness = 2.5
+	bs.Parent = buy
+	local pulse: Tween? = nil
+	local function refresh()
+		if pulse then pulse:Cancel() pulse = nil end
+		bs.Thickness = 2.5
+		local coins = coinsValue()
+		local have = if coins then coins.Value else 0
+		buy.TextSize = 22
+		if current == w.id then
+			buy.Text = "✔ Equipada"
+			buy.BackgroundColor3 = Color3.fromRGB(45, 120, 80)
+			buy.TextColor3 = Color3.fromRGB(210, 255, 225)
+		elseif owned[w.id] then
+			buy.Text = "Equipar"
+			buy.BackgroundColor3 = Color3.fromRGB(70, 140, 255)
+			buy.TextColor3 = Color3.new(1, 1, 1)
+		elseif locked then
+			buy.Text = "🔒 Primero: " .. (prev :: any).name
+			buy.TextSize = 17
+			buy.BackgroundColor3 = Color3.fromRGB(18, 16, 30)
+			buy.TextColor3 = MUTED
+		elseif have >= w.price then
+			buy.Text = "Comprar   ★ " .. Eco.format(w.price)
+			buy.BackgroundColor3 = Color3.fromRGB(60, 215, 120)
+			buy.TextColor3 = Color3.fromRGB(10, 50, 25)
+			pulse = TweenService:Create(bs, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Thickness = 5 })
+			;(pulse :: Tween):Play()
+		else
+			buy.Text = "★ " .. Eco.format(w.price) .. "   (faltan " .. Eco.format(w.price - have) .. ")"
+			buy.TextSize = 18
+			buy.BackgroundColor3 = Color3.fromRGB(18, 16, 30)
+			buy.TextColor3 = MUTED
+		end
+		bs.Color = buy.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.35)
+	end
+	refresh()
+	armoryBuyRefresh = refresh
+	buy.Activated:Connect(function()
+		if current ~= w.id and not locked then
+			act({ a = "buyWeapon", id = w.id })
+		end
+	end)
 end
+task.spawn(function()
+	local cv = nil
+	while not cv do
+		cv = coinsValue()
+		task.wait(1)
+	end
+	(cv :: IntValue).Changed:Connect(function()
+		if openName == "armory" and armoryBuyRefresh then
+			armoryBuyRefresh()
+		end
+	end)
+end)
 do
 	local l = Instance.new("UIListLayout")
 	l.Padding = UDim.new(0, 10)
@@ -675,21 +1027,69 @@ renderers.upgrades = function()
 		if c:IsA("Frame") then c:Destroy() end
 	end
 	upPanel.sub.Text = "Arma, suerte, velocidad, terreno y cúpula"
-	local function row(title: string, desc: string, levelText: string, cost: number?, onBuy: () -> ())
+	local ICONS: { [string]: { string | Color3 } } = {
+		Alcance = { "🎯", Color3.fromRGB(90, 200, 255) }, Potencia = { "💥", Color3.fromRGB(255, 110, 90) },
+		Recarga = { "⚡", Color3.fromRGB(255, 210, 80) }, Suerte = { "🍀", Color3.fromRGB(90, 220, 130) },
+		Velocidad = { "👟", Color3.fromRGB(80, 220, 220) }, Mochila = { "🎒", Color3.fromRGB(240, 150, 70) },
+		Corral = { "🏡", Color3.fromRGB(170, 120, 255) },
+	}
+	local function row(title: string, desc: string, levelText: string, cost: number?, onBuy: () -> (), lvl: number?, maxLvl: number?)
+		local ic = ICONS[title] or { "★", Color3.fromRGB(170, 140, 255) }
+		local col = ic[2] :: Color3
 		local f = Instance.new("Frame")
-		f.Size = UDim2.new(1, -8, 0, 78)
+		f.Size = UDim2.new(1, -8, 0, 84)
 		f.BackgroundColor3 = BG2
-		corner(f, 12)
+		corner(f, 14)
 		f.Parent = body
-		local t = label(f, title, 18, TEXT, Enum.Font.GothamBlack)
-		t.Position = UDim2.fromOffset(14, 8)
-		t.Size = UDim2.new(1, -200, 0, 22)
+		local stripe = Instance.new("Frame")
+		stripe.Size = UDim2.new(0, 5, 1, -18)
+		stripe.Position = UDim2.fromOffset(0, 9)
+		stripe.BackgroundColor3 = col
+		stripe.BorderSizePixel = 0
+		corner(stripe, 3)
+		stripe.Parent = f
+		local tile = Instance.new("TextLabel")
+		tile.Position = UDim2.fromOffset(14, 14)
+		tile.Size = UDim2.fromOffset(56, 56)
+		tile.BackgroundColor3 = col:Lerp(Color3.new(0, 0, 0), 0.35)
+		tile.Text = ic[1] :: string
+		tile.TextSize = 30
+		tile.Font = Enum.Font.GothamBlack
+		corner(tile, 14)
+		local ts = Instance.new("UIStroke")
+		ts.Color = col
+		ts.Thickness = 2
+		ts.Parent = tile
+		local tg = Instance.new("UIGradient")
+		tg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170))
+		tg.Rotation = 90
+		tg.Parent = tile
+		tile.Parent = f
+		local t = label(f, title, 19, col:Lerp(Color3.new(1, 1, 1), 0.45), Enum.Font.FredokaOne)
+		t.Position = UDim2.fromOffset(82, 8)
+		t.Size = UDim2.new(1, -270, 0, 22)
 		local d = label(f, desc, 13, MUTED)
-		d.Position = UDim2.fromOffset(14, 32)
-		d.Size = UDim2.new(1, -200, 0, 16)
+		d.Position = UDim2.fromOffset(82, 31)
+		d.Size = UDim2.new(1, -270, 0, 16)
 		local lv = label(f, levelText, 13, GOLD)
-		lv.Position = UDim2.fromOffset(14, 52)
-		lv.Size = UDim2.new(1, -200, 0, 16)
+		lv.Position = UDim2.fromOffset(82, 49)
+		lv.Size = UDim2.new(1, -270, 0, 16)
+		if lvl and maxLvl and maxLvl > 0 then
+			local pips = Instance.new("Frame")
+			pips.Position = UDim2.fromOffset(82, 68)
+			pips.Size = UDim2.new(1, -270, 0, 6)
+			pips.BackgroundTransparency = 1
+			pips.Parent = f
+			for k = 1, maxLvl do
+				local pp = Instance.new("Frame")
+				pp.Position = UDim2.new((k - 1) / maxLvl, 1, 0, 0)
+				pp.Size = UDim2.new(1 / maxLvl, -3, 1, 0)
+				pp.BackgroundColor3 = if k <= lvl then col else Color3.fromRGB(20, 18, 40)
+				pp.BorderSizePixel = 0
+				corner(pp, 3)
+				pp.Parent = pips
+			end
+		end
 		local coins = coinsValue()
 		local can = cost ~= nil and coins ~= nil and coins.Value >= cost
 		local b = button(f, if cost then "★ " .. Eco.format(cost) else "Máximo", if can then GOLD else BG, if can then nil else MUTED)
@@ -721,14 +1121,14 @@ renderers.upgrades = function()
 		local maxed = lvl >= u.max
 		row(u.name, u.desc, string.format("Nivel %d/%d   %s%s", lvl, u.max, now, if maxed then "" else "  →  " .. nxt),
 			if maxed then nil else Eco.upgradeCost(u.id, lvl),
-			function() act({ a = "upgrade", id = u.id }) end)
+			function() act({ a = "upgrade", id = u.id }) end, lvl, u.max)
 	end
 	local nextDome = Eco.DOME[state.dome + 1]
 	local cur = Eco.DOME[state.dome]
 	row("Corral", "Más grande: caben más mascotas y más incubadoras",
 		string.format("Nivel %d/%d   %d espacios%s", state.dome, #Eco.DOME, state.slots,
 			if nextDome then string.format("  →  %d espacios", state.slots - cur.slots + nextDome.slots) else ""),
-		if nextDome then nextDome.cost else nil, function() act({ a = "dome" }) end)
+		if nextDome then nextDome.cost else nil, function() act({ a = "dome" }) end, state.dome, #Eco.DOME)
 end
 
 -- ===== Regalos =====
@@ -1092,11 +1492,11 @@ RunService.RenderStepped:Connect(function(dt)
 			if typeof(giantAt) == "number" and giantAt > serverNow then
 				giant.Visible = true
 				giant.Text = "☄ METEORITO GIGANTE en " .. mmss(giantAt - serverNow)
-				giantGo.Visible = inZoo()
+				giantGo.Visible = true
 			elseif workspace:GetAttribute("GiantActive") == true then
 				giant.Visible = true
 				giant.Text = "☄ ¡El meteorito gigante cayó! Ayuda a romperlo"
-				giantGo.Visible = inZoo()
+				giantGo.Visible = true
 			else
 				giant.Visible = false
 				giantGo.Visible = false

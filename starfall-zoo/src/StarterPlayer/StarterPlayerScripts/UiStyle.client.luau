@@ -152,3 +152,127 @@ task.spawn(function()
 		layout()
 	end
 end)
+
+-- ===== Pulido general: que nada se vea plano =====
+-- Tarjetas oscuras con degradado y un borde de luz; botones con volumen, borde y rebote al tocar.
+local TweenService = game:GetService("TweenService")
+local POLISH_SKIP = { Crosshair = true }
+
+local function lum(c: Color3): number
+	return c.R * 0.3 + c.G * 0.59 + c.B * 0.11
+end
+
+local function bounce(b: GuiButton)
+	-- los elementos sueltos en pantalla ya usan su UIScale para el tamaño: no tocarlos
+	if b.Parent and b.Parent:IsA("ScreenGui") or b:FindFirstChildOfClass("UIScale") then
+		return
+	end
+	local sc = Instance.new("UIScale")
+	sc.Name = "Press"
+	sc.Parent = b
+	b.MouseButton1Down:Connect(function()
+		TweenService:Create(sc, TweenInfo.new(0.07), { Scale = 0.93 }):Play()
+	end)
+	local function up()
+		TweenService:Create(sc, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
+	b.MouseButton1Up:Connect(up)
+	b.MouseLeave:Connect(up)
+end
+
+local function polish(d: Instance)
+	if not d:IsA("GuiObject") or d:GetAttribute("Polished") then
+		return
+	end
+	if d:FindFirstAncestorWhichIsA("ViewportFrame") then
+		return
+	end
+	local size = d.AbsoluteSize
+	if d:IsA("TextButton") or d:IsA("ImageButton") then
+		if d.BackgroundTransparency > 0.5 or size.Y < 22 or size.X < 22 then
+			return
+		end
+		d:SetAttribute("Polished", true)
+		if d:IsA("TextButton") and (d.Font == Enum.Font.GothamBlack or d.Font == Enum.Font.GothamBold) then
+			d.Font = Enum.Font.FredokaOne
+		end
+		if not d:FindFirstChildOfClass("UIGradient") then
+			local g = Instance.new("UIGradient")
+			g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190))
+			g.Rotation = 90
+			g.Parent = d
+		end
+		local hasBorder = false
+		for _, c in d:GetChildren() do
+			if c:IsA("UIStroke") and c.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+				hasBorder = true
+			end
+		end
+		if not hasBorder then
+			local st = Instance.new("UIStroke")
+			st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			st.Thickness = 2
+			st.Transparency = 0.25
+			st.Color = d.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.3)
+			st.Parent = d
+			d:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+				st.Color = d.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.3)
+			end)
+		end
+		bounce(d)
+	elseif d:IsA("Frame") then
+		if d.BackgroundTransparency > 0.35 or size.X < 70 or size.Y < 40 then
+			return
+		end
+		if lum(d.BackgroundColor3) > 0.32 then
+			return
+		end
+		d:SetAttribute("Polished", true)
+		if not d:FindFirstChildOfClass("UIGradient") then
+			local g = Instance.new("UIGradient")
+			g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 170, 190))
+			g.Rotation = 90
+			g.Parent = d
+		end
+		if not d:FindFirstChildOfClass("UIStroke") then
+			local st = Instance.new("UIStroke")
+			st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			st.Thickness = 1.5
+			st.Color = Color3.fromRGB(190, 175, 255)
+			st.Transparency = 0.7
+			st.Parent = d
+		end
+	end
+end
+
+local function hookPolish(g: Instance)
+	if not g:IsA("ScreenGui") or SKIP[g.Name] or POLISH_SKIP[g.Name] then return end
+	for _, d in g:GetDescendants() do
+		polish(d)
+	end
+	g.DescendantAdded:Connect(function(d)
+		task.defer(polish, d)
+	end)
+end
+for _, g in pg:GetChildren() do
+	hookPolish(g)
+end
+pg.ChildAdded:Connect(function(g)
+	task.wait(0.25)
+	hookPolish(g)
+end)
+-- algunos se crean ocultos (tamaño 0): revisar de nuevo al abrirse
+task.spawn(function()
+	while true do
+		task.wait(1.5)
+		for _, g in pg:GetChildren() do
+			if g:IsA("ScreenGui") and g.Enabled and not SKIP[g.Name] and not POLISH_SKIP[g.Name] then
+				for _, d in g:GetDescendants() do
+					if not d:GetAttribute("Polished") and d:IsA("GuiObject") and d.Visible then
+						polish(d)
+					end
+				end
+			end
+		end
+	end
+end)

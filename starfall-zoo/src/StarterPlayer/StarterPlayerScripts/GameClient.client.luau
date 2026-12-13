@@ -353,7 +353,7 @@ local function getBeam(shooter: Player): BeamFx?
 	if shooter == player then
 		local vm = workspace.CurrentCamera:FindFirstChild("ViewModel")
 		local vb = vm and vm:FindFirstChild("Barrel") :: BasePart?
-		if vb then
+		if vb and vb.LocalTransparencyModifier < 1 then
 			barrel = vb
 		end
 	end
@@ -453,8 +453,9 @@ end)
 RunService.RenderStepped:Connect(function()
 	local now = os.clock()
 	for shooter, fx in beams do
-		if not fx.a0.Parent then
+		if not fx.a0.Parent or not fx.a0:IsDescendantOf(workspace) then
 			fx.hitPart:Destroy()
+			fx.a0:Destroy()
 			beams[shooter] = nil
 			continue
 		end

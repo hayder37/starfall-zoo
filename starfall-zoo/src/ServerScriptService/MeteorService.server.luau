@@ -354,8 +354,12 @@ local function pristineVoxels(region: Region3): (any, any)
 	return mats, occs
 end
 
+local activeCraters: { [any]: { c: Vector3, r: number } } = {}
+
 local function carveCrater(center: Vector3, radius: number): () -> ()
 	local pad = radius * 0.4 + 4
+	local key = {}
+	activeCraters[key] = { c = center, r = radius + pad }
 	local ext = Vector3.new(radius + pad, radius + pad, radius + pad)
 	local region = Region3.new(center - ext, center + ext):ExpandToGrid(4)
 	pristineFor(center)
@@ -379,6 +383,23 @@ local function carveCrater(center: Vector3, radius: number): () -> ()
 	unstickPlayers(center, radius + pad)
 
 	return function()
+		-- No tapar un meteorito que cayó dentro de este cráter: esperar a que lo rompan
+		local t0 = os.clock()
+		while os.clock() - t0 < 180 do
+			local busy = false
+			for _, m in meteorFolder:GetChildren() do
+				local tg = m:GetAttribute("Target")
+				if m:GetAttribute("Broken") ~= true and typeof(tg) == "Vector3" and Vector3.new(tg.X - center.X, 0, tg.Z - center.Z).Magnitude < radius + pad + ((m:GetAttribute("Size") :: number?) or 10) then
+					busy = true
+					break
+				end
+			end
+			if not busy then
+				break
+			end
+			task.wait(1.5)
+		end
+		activeCraters[key] = nil
 		terrain:WriteVoxels(region, 4, materials, occupancies)
 		unstickPlayers(center, radius + pad)
 	end
@@ -1087,6 +1108,11 @@ end)
 
 -- ===== Aparición =====
 local function isFree(pos: Vector3): boolean
+	for _, cr in activeCraters do
+		if Vector3.new(cr.c.X - pos.X, 0, cr.c.Z - pos.Z).Magnitude < cr.r + 22 then
+			return false
+		end
+	end
 	for _, m in meteorFolder:GetChildren() do
 		local target = m:GetAttribute("Target")
 		if typeof(target) == "Vector3" and (Vector3.new(target.X, 0, target.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude < 45 then
@@ -1309,16 +1335,30 @@ task.spawn(function()
 	task.wait(Eco.GIANT_FIRST - Eco.GIANT_WARNING)
 	while true do
 		local landAt = workspace:GetServerTimeNow() + Eco.GIANT_WARNING
-		local a = rng:NextNumber(0, math.pi * 2)
-		local spot = Vector3.new(math.cos(a) * 40, 0, math.sin(a) * 40)
+		-- Cae fuera de la base central, en el espacio libre entre dos corrales
+		local a = rng:NextInteger(0, 7) / 8 * math.pi * 2
+		local spot = Vector3.new(math.cos(a) * 175, 0, math.sin(a) * 175)
 		workspace:SetAttribute("GiantAt", landAt)
 		workspace:SetAttribute("GiantSpot", spot)
+		local sign = workspace.Hub:FindFirstChild("GiantSign") :: BasePart?
+		local signGui = sign and sign:FindFirstChildOfClass("BillboardGui")
+		if sign and signGui then
+			sign.Position = spot + Vector3.new(0, 45, 0)
+			signGui.Enabled = true
+		end
 		announce:FireAllClients("¡Un METEORITO GIGANTE caerá en 60 segundos! Todos los que ayuden a romperlo ganan premio", "Legendary")
 		task.wait(Eco.GIANT_WARNING - Config.FALL_TIME - Config.BIG_FALL_EXTRA)
 		workspace:SetAttribute("GiantActive", true)
 		spawnMeteor(nil, spot, true)
 		task.wait(Config.FALL_TIME + Config.BIG_FALL_EXTRA + 1)
 		workspace:SetAttribute("GiantAt", nil)
+		task.delay(60, function()
+			if not workspace:GetAttribute("GiantActive") then
+				local sign = workspace.Hub:FindFirstChild("GiantSign")
+				local g = sign and sign:FindFirstChildOfClass("BillboardGui")
+				if g then g.Enabled = false end
+			end
+		end)
 		task.wait(Eco.GIANT_EVERY - Eco.GIANT_WARNING)
 	end
 end)
@@ -1328,8 +1368,10 @@ if RunService:IsStudio() then
 	local ev = Instance.new("BindableEvent")
 	ev.Name = "DebugGiant"
 	ev.Event:Connect(function()
-		local a = rng:NextNumber(0, math.pi * 2)
-		spawnMeteor(nil, Vector3.new(math.cos(a) * 40, 0, math.sin(a) * 40), true)
+		local a = rng:NextInteger(0, 7) / 8 * math.pi * 2
+		local spot = Vector3.new(math.cos(a) * 175, 0, math.sin(a) * 175)
+		workspace:SetAttribute("GiantSpot", spot)
+		spawnMeteor(nil, spot, true)
 	end)
 	ev.Parent = game:GetService("ServerStorage")
 end

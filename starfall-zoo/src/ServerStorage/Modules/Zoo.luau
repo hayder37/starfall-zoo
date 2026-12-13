@@ -105,27 +105,42 @@ local function rand(seed: number): () -> number
 	end
 end
 
--- ===== Valla de bloques de colores =====
+-- ===== Valla de bloques de colores (con 4 entradas) =====
+local function gateAngles(l: Land): { number }
+	local a = math.atan2(l.toHub.Z, l.toHub.X)
+	return { a, a + math.pi / 2, a + math.pi, a - math.pi / 2 }
+end
+Zoo.gateAngles = function(l: any): { number }
+	return gateAngles(l)
+end
+
+local function nearGate(a: number, gates: { number }, half: number): boolean
+	for _, g in gates do
+		if math.abs(((a - g + math.pi) % (2 * math.pi)) - math.pi) < half then
+			return true
+		end
+	end
+	return false
+end
+
 local function buildFence(l: Land)
 	local f = l.fence
 	f:ClearAllChildren()
 	local R = Economy.corralRadius(l.dome)
 	local c = l.center
 	local n = math.max(16, math.floor(2 * math.pi * R / 6))
-	local gateA = math.atan2(l.toHub.Z, l.toHub.X)
+	local gates = gateAngles(l)
+	local half = 0.09 + 6 / R
 	for k = 0, n - 1 do
 		local a = k / n * math.pi * 2
-		-- hueco de entrada mirando a la base central
-		local da = math.abs(((a - gateA + math.pi) % (2 * math.pi)) - math.pi)
-		if da < 0.09 + 6 / R then
+		if nearGate(a, gates, half) then
 			continue
 		end
 		local p = c + Vector3.new(math.cos(a) * R, 0, math.sin(a) * R)
 		block(f, CFrame.new(p + Vector3.new(0, 1.6, 0)) * CFrame.Angles(0, -a, 0), Vector3.new(0.9, 3.2, 0.9), WOOD)
 		block(f, CFrame.new(p + Vector3.new(0, 3.45, 0)) * CFrame.Angles(0, -a, 0), Vector3.new(1.2, 0.5, 1.2), FENCE_CAPS[k % #FENCE_CAPS + 1])
 		local a2 = (k + 1) / n * math.pi * 2
-		local da2 = math.abs(((a2 - gateA + math.pi) % (2 * math.pi)) - math.pi)
-		if da2 >= 0.09 + 6 / R then
+		if not nearGate(a2, gates, half) then
 			local q = c + Vector3.new(math.cos(a2) * R, 0, math.sin(a2) * R)
 			local mid = (p + q) / 2
 			local len = (q - p).Magnitude
@@ -134,14 +149,18 @@ local function buildFence(l: Land)
 			end
 		end
 	end
-	-- arco de entrada
-	local gate = c + l.toHub * R
-	local side = l.toHub:Cross(Vector3.yAxis)
-	for _, s in { -1, 1 } do
-		block(f, CFrame.new(gate + side * s * 5 + Vector3.new(0, 3.5, 0)), Vector3.new(1.4, 7, 1.4), WOOD)
+	for gi, ga in gates do
+		local dir = Vector3.new(math.cos(ga), 0, math.sin(ga))
+		local gate = c + dir * R
+		local side = dir:Cross(Vector3.yAxis)
+		for _, s in { -1, 1 } do
+			block(f, CFrame.new(gate + side * s * 5 + Vector3.new(0, 3.5, 0)), Vector3.new(1.4, 7, 1.4), WOOD)
+			local cap = block(f, CFrame.new(gate + side * s * 5 + Vector3.new(0, 7.6, 0)), Vector3.new(1.8, 0.6, 1.8), FENCE_CAPS[gi], Enum.Material.Neon)
+			cap.CanQuery = false
+		end
+		local top = block(f, CFrame.new(gate + Vector3.new(0, 7.4, 0)) * CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation, Vector3.new(11.4, 1.2, 1.6), FENCE_CAPS[gi])
+		top.Name = if gi == 1 then "GateTop" else "SideGateTop"
 	end
-	local top = block(f, CFrame.new(gate + Vector3.new(0, 7.4, 0)) * CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation, Vector3.new(11.4, 1.2, 1.6), FENCE_CAPS[1])
-	top.Name = "GateTop"
 end
 
 -- ===== Plataforma central de incubadoras =====
@@ -157,51 +176,158 @@ local function buildHouse(l: Land)
 	light(bulb, bulb.Color, 18, 1.2)
 end
 
--- ===== Cúpula de cristal con estructura (corrales y base central) =====
-function Zoo.buildDome(parent: Instance, c: Vector3, R: number, gaps: { number }?, frameColor: Color3?)
-	local frame = frameColor or Color3.fromRGB(235, 240, 255)
+-- ===== Cúpula de cristal sólida con estructura (corrales y base central) =====
+local DOME_FRAME = {
+	Color3.fromRGB(235, 240, 255), Color3.fromRGB(225, 232, 255), Color3.fromRGB(205, 225, 255),
+	Color3.fromRGB(215, 205, 255), Color3.fromRGB(255, 232, 180), Color3.fromRGB(255, 212, 110),
+}
+function Zoo.buildDome(parent: Instance, c: Vector3, R: number, gaps: { number }?, frameColor: Color3?, level: number?)
+	local L = math.clamp(level or 1, 1, 6)
+	local frame = frameColor or DOME_FRAME[L]
+	local accent = Color3.fromRGB(150, 110, 255):Lerp(Color3.fromRGB(255, 200, 90), (L - 1) / 5)
 	local glass = part({
 		Name = "Glass", Shape = Enum.PartType.Ball, Size = Vector3.one * R * 2, CFrame = CFrame.new(c),
-		Color = Color3.fromRGB(190, 230, 255), Material = Enum.Material.SmoothPlastic, Transparency = 0.7, Reflectance = 0.3,
+		Color = Color3.fromRGB(175, 220, 255), Material = Enum.Material.SmoothPlastic, Transparency = 0.6, Reflectance = 0.2,
 		CanQuery = false, CastShadow = false,
 	})
 	glass.Parent = parent
+	local shimmer = part({
+		Name = "GlassShine", Shape = Enum.PartType.Ball, Size = Vector3.one * (R * 2 - 0.3), CFrame = CFrame.new(c),
+		Color = Color3.fromRGB(150, 215, 255), Material = Enum.Material.ForceField, Transparency = 0,
+		CanQuery = false, CastShadow = false,
+	})
+	shimmer.Parent = parent
 	local thick = math.clamp(R * 0.022, 0.7, 2.2)
-	local function seg(p: Vector3, q: Vector3, t: number?)
+	local function seg(p: Vector3, q: Vector3, t: number?, col: Color3?, mat: Enum.Material?)
 		local tt = t or thick
-		local p2 = block(parent, CFrame.lookAt((p + q) / 2, q), Vector3.new(tt, tt, (q - p).Magnitude + tt * 0.6), frame)
+		local p2 = block(parent, CFrame.lookAt((p + q) / 2, q), Vector3.new(tt, tt, (q - p).Magnitude + tt * 0.6), col or frame, mat)
 		p2.CanQuery = false
 		return p2
 	end
-	local function onDome(a: number, phi: number): Vector3
-		return c + Vector3.new(math.cos(a) * math.cos(phi) * R, math.sin(phi) * R, math.sin(a) * math.cos(phi) * R)
+	local function onDome(a: number, phi: number, rr: number?): Vector3
+		local r = rr or R
+		return c + Vector3.new(math.cos(a) * math.cos(phi) * r, math.sin(phi) * r, math.sin(a) * math.cos(phi) * r)
 	end
-	for k = 0, 11 do
-		local a = k / 12 * math.pi * 2
+	local ribs = 12 + (if L >= 3 then 4 else 0)
+	for k = 0, ribs - 1 do
+		local a = k / ribs * math.pi * 2
 		for j = 0, 8 do
 			seg(onDome(a, j / 9 * (math.pi / 2) * 0.93), onDome(a, (j + 1) / 9 * (math.pi / 2) * 0.93))
 		end
 	end
-	for _, phi in { 0.32, 0.72, 1.1 } do
+	local lats = if L >= 2 then { 0.22, 0.5, 0.8, 1.1 } else { 0.32, 0.72, 1.1 }
+	for _, phi in lats do
 		for k = 0, 31 do
 			seg(onDome(k / 32 * math.pi * 2, phi), onDome((k + 1) / 32 * math.pi * 2, phi), thick * 0.75)
 		end
 	end
 	local top = part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(thick * 1.4, R * 0.24, R * 0.24), CFrame = CFrame.new(c + Vector3.new(0, R * 0.995, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = frame, CanQuery = false })
 	top.Parent = parent
-	local n = 48
+
+	local gapHalfBase = 9 / R
+	local gapHalfWall = 6.5 / R
+	local n = math.max(48, math.floor(2 * math.pi * R / 6))
+	local wallH = math.min(22, R * 0.55)
+	local wallR = R * math.cos(math.asin(math.min(0.95, wallH * 0.5 / R)))
 	for k = 0, n - 1 do
 		local a = (k + 0.5) / n * math.pi * 2
-		local skip = false
-		for _, g in gaps or {} do
-			if math.abs(((a - g + math.pi) % (2 * math.pi)) - math.pi) < 9 / R then
-				skip = true
-			end
-		end
-		if not skip then
+		if not nearGate(a, gaps or {}, gapHalfBase) then
 			local p = c + Vector3.new(math.cos(a) * R, 0.8, math.sin(a) * R)
 			local b = block(parent, CFrame.new(p) * CFrame.Angles(0, -a + math.pi / 2, 0), Vector3.new(2 * math.pi * R / n + 0.4, 1.6, thick * 1.6), Color3.fromRGB(110, 115, 160))
 			b.CanQuery = false
+			b.CanCollide = true
+		end
+		if not nearGate(a, gaps or {}, gapHalfWall + math.pi / n) then
+			local p = c + Vector3.new(math.cos(a) * wallR, wallH / 2, math.sin(a) * wallR)
+			local w = block(parent, CFrame.new(p) * CFrame.Angles(0, -a + math.pi / 2, 0), Vector3.new(2 * math.pi * wallR / n + 0.6, wallH, 1), Color3.new(1, 1, 1))
+			w.Name = "Wall"
+			w.Transparency = 1
+			w.CanCollide = true
+			w.CanQuery = false
+		end
+	end
+	for _, g in gaps or {} do
+		local dir = Vector3.new(math.cos(g), 0, math.sin(g))
+		local side = dir:Cross(Vector3.yAxis)
+		local base = c + dir * (R - 0.4)
+		local hgt = math.min(14, R * 0.5)
+		for _, s in { -1, 1 } do
+			local post = block(parent, CFrame.new(base + side * s * 6.2 + Vector3.new(0, hgt / 2, 0)), Vector3.new(1.4, hgt, 1.4), frame)
+			post.CanQuery = false
+			local strip = block(parent, CFrame.new(base + side * s * 6.2 + dir * 0.75 + Vector3.new(0, hgt / 2, 0)), Vector3.new(0.4, hgt - 1, 0.2), accent, Enum.Material.Neon)
+			strip.CanQuery = false
+		end
+		local lintel = block(parent, CFrame.new(base + Vector3.new(0, hgt + 0.6, 0)) * CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation, Vector3.new(14, 1.2, 1.8), frame)
+		lintel.CanQuery = false
+		local glow = block(parent, CFrame.new(base + dir * 0.95 + Vector3.new(0, hgt + 0.6, 0)) * CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation, Vector3.new(12.5, 0.35, 0.2), accent, Enum.Material.Neon)
+		glow.CanQuery = false
+	end
+
+	local supports = 4 + L * 2
+	local footR = R + 3 + L * 0.7
+	for k = 0, supports - 1 do
+		local a = (k + 0.5) / supports * math.pi * 2
+		if nearGate(a, gaps or {}, 14 / R) then
+			continue
+		end
+		local phi = 0.38 + L * 0.04
+		local topP = onDome(a, phi, R + 0.3)
+		local foot = c + Vector3.new(math.cos(a) * footR, 0.4, math.sin(a) * footR)
+		seg(foot, topP, thick * 1.5)
+		local pad = block(parent, CFrame.new(foot + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, -a, 0), Vector3.new(3.4, 1, 3.4), Color3.fromRGB(95, 98, 140))
+		pad.CanQuery = false
+		pad.CanCollide = true
+		if L >= 2 then
+			local foot2 = c + Vector3.new(math.cos(a) * (footR - 1.5), 0.4, math.sin(a) * (footR - 1.5))
+			local mid = onDome(a, phi * 0.45, R + 0.3)
+			seg(foot2, mid, thick * 1.1)
+			local tie = onDome(a, phi * 0.7, R + 0.3)
+			local along = (foot - topP)
+			seg(tie, tie + along.Unit * 3, thick * 0.9)
+		end
+		if L >= 3 then
+			local bulb = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * (thick * 1.6), CFrame = CFrame.new(topP), Color = accent, Material = Enum.Material.Neon, CanQuery = false })
+			bulb.Parent = parent
+			if k % 2 == 0 then
+				light(bulb, accent, 16, 0.9)
+			end
+		end
+		if L >= 5 then
+			local mid = foot:Lerp(topP, 0.55)
+			local panel = block(parent, CFrame.lookAt(mid, mid + (mid - c) * Vector3.new(1, 0, 1)) * CFrame.Angles(math.rad(-35), 0, 0), Vector3.new(4, 0.25, 2.6), Color3.fromRGB(40, 60, 140), Enum.Material.Glass)
+			panel.CanQuery = false
+			local edge = block(parent, panel.CFrame * CFrame.new(0, 0.14, 0), Vector3.new(4.2, 0.05, 2.8), frame)
+			edge.CanQuery = false
+		end
+	end
+	if L >= 2 then
+		local m = 24 + L * 4
+		for k = 0, m - 1 do
+			local a = k / m * math.pi * 2
+			if nearGate(a, gaps or {}, 9 / R) then continue end
+			local p = c + Vector3.new(math.cos(a) * (R + 1.2), 0.3, math.sin(a) * (R + 1.2))
+			local lp = block(parent, CFrame.new(p) * CFrame.Angles(0, -a, 0), Vector3.new(0.6, 0.35, 1.6), accent, Enum.Material.Neon)
+			lp.CanQuery = false
+		end
+	end
+	if L >= 4 then
+		local apex = c + Vector3.new(0, R + 0.2, 0)
+		local mast = part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(R * 0.22, 0.7, 0.7), CFrame = CFrame.new(apex + Vector3.new(0, R * 0.11, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = frame, CanQuery = false })
+		mast.Parent = parent
+		local beacon = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 2.2, CFrame = CFrame.new(apex + Vector3.new(0, R * 0.22 + 0.8, 0)), Color = accent, Material = Enum.Material.Neon, CanQuery = false })
+		beacon.Parent = parent
+		light(beacon, accent, 30, 1.5)
+		for _, ry in { 0, math.pi / 2 } do
+			local ring = part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.25, 4, 4), CFrame = CFrame.new(apex + Vector3.new(0, R * 0.16, 0)) * CFrame.Angles(0, ry, 0), Color = frame, Material = Enum.Material.Neon, Transparency = 0.3, CanQuery = false })
+			ring.Parent = parent
+		end
+	end
+	if L >= 6 then
+		for k = 0, 7 do
+			local a = k / 8 * math.pi * 2
+			local p = onDome(a, 1.2, R + 1)
+			local star = block(parent, CFrame.lookAt(p, c) * CFrame.Angles(0, 0, math.rad(45)), Vector3.new(2.2, 2.2, 0.6), Color3.fromRGB(255, 210, 90), Enum.Material.Neon)
+			star.CanQuery = false
 		end
 	end
 	return glass
@@ -214,7 +340,7 @@ local function buildDomeFor(l: Land)
 	folder.Name = "Dome"
 	folder.Parent = l.model
 	local R = Economy.corralRadius(l.dome) + 2
-	Zoo.buildDome(folder, l.center - Vector3.new(0, 0.3, 0), R, { math.atan2(l.toHub.Z, l.toHub.X) })
+	Zoo.buildDome(folder, l.center - Vector3.new(0, 0.3, 0), R, gateAngles(l), nil, l.dome)
 end
 
 -- ===== Banda transportadora desde la base central hasta la entrada del corral =====
@@ -318,55 +444,165 @@ local function rock(parent: Instance, pos: Vector3, rnd: () -> number)
 	block(parent, CFrame.new(pos + Vector3.new(0, s * 0.35, 0)) * CFrame.Angles(rnd(), rnd() * 3, rnd() * 0.4), Vector3.new(s, s * 0.8, s * 1.1), Color3.fromRGB(180, 170, 220))
 end
 
+local function bush(parent: Instance, pos: Vector3, rnd: () -> number)
+	local col = Color3.fromHSV(0.38 + rnd() * 0.12, 0.55, 0.85)
+	for k = 1, 3 do
+		local s = 1.6 + rnd() * 1.2
+		local off = Vector3.new((rnd() - 0.5) * 2, s * 0.4, (rnd() - 0.5) * 2)
+		block(parent, CFrame.new(pos + off) * CFrame.Angles(0, rnd() * 3, 0), Vector3.new(s, s * 0.8, s), col:Lerp(Color3.new(1, 1, 1), k * 0.06))
+	end
+	if rnd() > 0.5 then
+		block(parent, CFrame.new(pos + Vector3.new(0, 1.9, 0)), Vector3.new(0.5, 0.5, 0.5), Color3.fromHSV(rnd(), 0.5, 1), Enum.Material.Neon)
+	end
+end
+
+local function mushroom(parent: Instance, pos: Vector3, rnd: () -> number)
+	local h = 1.5 + rnd() * 2.5
+	local col = Color3.fromHSV(0.75 + rnd() * 0.2, 0.6, 1)
+	block(parent, CFrame.new(pos + Vector3.new(0, h / 2, 0)), Vector3.new(0.6, h, 0.6), Color3.fromRGB(240, 235, 255))
+	local cap = block(parent, CFrame.new(pos + Vector3.new(0, h + 0.4, 0)) * CFrame.Angles(0, rnd() * 3, 0), Vector3.new(2.4, 0.8, 2.4), col, Enum.Material.Neon)
+	cap.Transparency = 0.1
+	block(parent, CFrame.new(pos + Vector3.new(0, h + 0.95, 0)) * CFrame.Angles(0, rnd() * 3, 0), Vector3.new(1.4, 0.4, 1.4), col)
+	if rnd() > 0.6 then
+		light(cap, col, 8, 0.6)
+	end
+end
+
+local function crystals(parent: Instance, pos: Vector3, rnd: () -> number)
+	local col = Color3.fromHSV(0.5 + rnd() * 0.35, 0.5, 1)
+	for _ = 1, 4 do
+		local h = 1.5 + rnd() * 3
+		local cf = CFrame.new(pos + Vector3.new((rnd() - 0.5) * 2.4, h * 0.4, (rnd() - 0.5) * 2.4)) * CFrame.Angles((rnd() - 0.5) * 0.7, rnd() * 3, (rnd() - 0.5) * 0.7)
+		local p = block(parent, cf, Vector3.new(0.7, h, 0.7), col, Enum.Material.Neon)
+		p.Transparency = 0.15
+	end
+	block(parent, CFrame.new(pos + Vector3.new(0, 0.3, 0)), Vector3.new(3, 0.6, 3), Color3.fromRGB(150, 140, 200))
+end
+
+local function bench(parent: Instance, pos: Vector3, facing: Vector3)
+	local cf = CFrame.lookAt(pos, pos + facing)
+	block(parent, cf * CFrame.new(0, 1.1, 0), Vector3.new(4, 0.35, 1.4), Color3.fromRGB(240, 200, 150))
+	block(parent, cf * CFrame.new(0, 1.9, 0.6), Vector3.new(4, 1.2, 0.3), Color3.fromRGB(240, 200, 150))
+	for _, x in { -1.6, 1.6 } do
+		block(parent, cf * CFrame.new(x, 0.5, 0), Vector3.new(0.35, 1, 1.2), Color3.fromRGB(120, 110, 170))
+	end
+end
+
+local function bowl(parent: Instance, pos: Vector3)
+	cyl(parent, pos + Vector3.new(0, 0.3, 0), 0.6, 2.6, Color3.fromRGB(255, 140, 170))
+	cyl(parent, pos + Vector3.new(0, 0.62, 0), 0.08, 2.1, Color3.fromRGB(255, 215, 120), Enum.Material.Neon)
+end
+
+local function floatLantern(parent: Instance, pos: Vector3, rnd: () -> number)
+	local col = Color3.fromHSV(rnd(), 0.35, 1)
+	local p = part({ Shape = Enum.PartType.Ball, Size = Vector3.one * 1.1, CFrame = CFrame.new(pos + Vector3.new(0, 7 + rnd() * 5, 0)), Color = col, Material = Enum.Material.Neon, CanQuery = false })
+	p.Parent = parent
+	light(p, col, 10, 0.5)
+end
+
+local function stones(parent: Instance, from: Vector3, to: Vector3)
+	local d = to - from
+	local n = math.floor(d.Magnitude / 3)
+	for k = 1, n - 1 do
+		local p = from + d * (k / n)
+		cyl(parent, p + Vector3.new(0, 0.1, 0), 0.2, 2.2, Color3.fromRGB(235, 225, 250))
+	end
+end
+
 local function buildDecor(l: Land)
 	local f = l.decor
 	f:ClearAllChildren()
 	local R = Economy.corralRadius(l.dome)
 	local c = l.center
 	local rnd = rand(l.index * 977 + l.dome)
-	local function spot(minR: number): Vector3
-		for _ = 1, 20 do
+	local gates = gateAngles(l)
+	local dirs: { Vector3 } = {}
+	for _, g in gates do
+		table.insert(dirs, Vector3.new(math.cos(g), 0, math.sin(g)))
+	end
+	local used: { Vector3 } = {}
+	local function spot(minR: number, gap: number?): Vector3
+		for _ = 1, 30 do
 			local a = rnd() * math.pi * 2
 			local d = minR + rnd() * (R - 4 - minR)
 			local p = c + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)
-			-- dejar libre el camino de la entrada a la casa
 			local rel = p - c
-			local along = rel:Dot(l.toHub)
-			if along > 0 and (rel - l.toHub * along).Magnitude < 5 then
-				continue
+			local ok = true
+			for _, dir in dirs do
+				local along = rel:Dot(dir)
+				if along > 0 and (rel - dir * along).Magnitude < 5.5 then
+					ok = false
+					break
+				end
 			end
-			return p
+			if ok then
+				for _, u in used do
+					if (u - p).Magnitude < (gap or 3) then
+						ok = false
+						break
+					end
+				end
+			end
+			if ok then
+				table.insert(used, p)
+				return p
+			end
 		end
 		return c + l.toHub:Cross(Vector3.yAxis) * (R * 0.6)
 	end
 	for _ = 1, 2 + l.dome * 2 do
-		tree(f, spot(16), rnd)
+		tree(f, spot(16, 7), rnd)
 	end
-	for _ = 1, 8 + l.dome * 6 do
-		flower(f, spot(12), rnd)
+	for _ = 1, 3 + l.dome * 2 do
+		bush(f, spot(14, 4), rnd)
+	end
+	for _ = 1, 10 + l.dome * 6 do
+		flower(f, spot(12, 1.5), rnd)
 	end
 	for _ = 1, 2 + l.dome do
-		rock(f, spot(14), rnd)
+		rock(f, spot(14, 4), rnd)
 	end
+	for _ = 1, 1 + l.dome do
+		mushroom(f, spot(14, 4), rnd)
+	end
+	for _ = 1, math.max(1, l.dome - 1) do
+		crystals(f, spot(16, 6), rnd)
+	end
+	bowl(f, c + l.toHub:Cross(Vector3.yAxis) * (Zoo.HOUSE_R + 4) - l.toHub * 3)
 	if l.dome >= 2 then
 		for k = 0, 3 + l.dome do
 			local a = k / (4 + l.dome) * math.pi * 2 + 0.3
+			if nearGate(a, gates, 10 / R) then continue end
 			lamp(f, c + Vector3.new(math.cos(a) * (R - 3), 0, math.sin(a) * (R - 3)))
 		end
+		local bp = spot(Zoo.HOUSE_R + 6, 5)
+		bench(f, bp, (c - bp) * Vector3.new(1, 0, 1))
 	end
-	-- camino de la entrada a la casa
-	local gate = c + l.toHub * R
-	local path = (gate + c + l.toHub * Zoo.HOUSE_R) / 2
-	local len = R - Zoo.HOUSE_R
-	block(f, CFrame.lookAt(path + Vector3.new(0, 0.12, 0), gate + Vector3.new(0, 0.12, 0)), Vector3.new(5, 0.2, len - 1), Color3.fromRGB(245, 225, 200))
-	if l.dome >= 4 then
-		-- estanque
-		local pond = spot(20)
+	if l.dome >= 3 then
+		for _ = 1, l.dome do
+			floatLantern(f, spot(12, 3), rnd)
+		end
+	end
+	for gi, dir in dirs do
+		local gate = c + dir * R
+		local from = c + dir * Zoo.HOUSE_R
+		if gi == 1 then
+			local path = (gate + from) / 2
+			block(f, CFrame.lookAt(path + Vector3.new(0, 0.12, 0), gate + Vector3.new(0, 0.12, 0)), Vector3.new(5, 0.2, R - Zoo.HOUSE_R - 1), Color3.fromRGB(245, 225, 200))
+		else
+			stones(f, from, gate)
+		end
+	end
+	if l.dome >= 3 then
+		local pond = spot(20, 9)
 		cyl(f, pond + Vector3.new(0, 0.32, 0), 0.14, 9, Color3.fromRGB(110, 190, 255), Enum.Material.Glass).Transparency = 0.2
+		for k = 0, 7 do
+			local a = k / 8 * math.pi * 2
+			rock(f, pond + Vector3.new(math.cos(a) * 5, -0.4, math.sin(a) * 5), rnd)
+		end
 	end
 	if l.dome >= 6 then
-		-- estatua dorada de estrella
-		local p = c - l.toHub * (Zoo.HOUSE_R + 6)
+		local p = c - l.toHub * (Zoo.HOUSE_R + 6) + l.toHub:Cross(Vector3.yAxis) * 7
 		block(f, CFrame.new(p + Vector3.new(0, 1, 0)), Vector3.new(3, 2, 3), Color3.fromRGB(240, 235, 255))
 		block(f, CFrame.new(p + Vector3.new(0, 4, 0)) * CFrame.Angles(0, 0, math.rad(45)), Vector3.new(2.6, 2.6, 0.8), Color3.fromRGB(255, 205, 80), Enum.Material.Neon)
 	end

@@ -127,9 +127,15 @@ RunService:BindToRenderStep("ViewModel", Enum.RenderPriority.Camera.Value + 1, f
 	ringScale.Scale += (1 - ringScale.Scale) * math.min(1, dt * 12)
 
 	if not active then
+		-- fuera de primera persona: quitar la copia en pantalla y volver a mostrar el arma real
 		if vm then
-			for _, p in vmParts do
-				p.LocalTransparencyModifier = 1
+			destroyVm()
+		end
+		if tool then
+			for _, p in (tool :: Tool):GetDescendants() do
+				if p:IsA("BasePart") and p.LocalTransparencyModifier ~= 0 then
+					p.LocalTransparencyModifier = 0
+				end
 			end
 		end
 		return
