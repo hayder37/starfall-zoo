@@ -372,8 +372,25 @@ local function makeTool(pet: Pet): Tool
 	tool:SetAttribute("ItemId", pet.id)
 	tool:SetAttribute("ItemKind", if pet.egg then "egg" else "pet")
 	tool:SetAttribute("Rarity", r.id)
+	tool:SetAttribute("BaseName", tool.Name)
 	local eggs = ReplicatedStorage.Assets:FindFirstChild("Eggs")
 	local template = eggs and eggs:FindFirstChild(r.id)
+	-- ícono en la barra: miniatura del modelo (huevo o cabeza de la mascota)
+	local iconPart: MeshPart? = nil
+	if pet.egg and template and template:IsA("MeshPart") then
+		iconPart = template
+	else
+		local rigs = ReplicatedStorage.Assets:FindFirstChild("PetRigs")
+		local rig = rigs and (rigs:FindFirstChild((pet :: any).sp or r.id) or rigs:FindFirstChild(r.id))
+		local head = rig and (rig:FindFirstChild("Head") or rig:FindFirstChild("Body"))
+		if head and head:IsA("MeshPart") then
+			iconPart = head
+		end
+	end
+	local meshNum = iconPart and string.match(iconPart.MeshId, "%d+")
+	if meshNum then
+		tool.TextureId = "rbxthumb://type=Asset&id=" .. meshNum .. "&w=150&h=150"
+	end
 	local handle: BasePart
 	if pet.egg and template and template:IsA("BasePart") then
 		handle = template:Clone()
@@ -414,33 +431,54 @@ local function syncTools(player: Player)
 	if not p or not backpack then
 		return
 	end
+	-- Una herramienta por grupo (mismo tipo, rareza, especie y mutación visible): "Huevo Raro x3"
+	local function groupKey(pet: Pet): string
+		if pet.egg then
+			return "egg:" .. pet.r
+		end
+		return "pet:" .. pet.r .. ":" .. tostring((pet :: any).sp or "") .. ":" .. tostring(pet.m or "")
+	end
 	local have: { [string]: Tool } = {}
 	for _, container in { backpack, player.Character } do
 		if container then
 			for _, t in container:GetChildren() do
-				local id = t:IsA("Tool") and t:GetAttribute("ItemId")
-				if typeof(id) == "string" then
-					have[id] = t
+				local key = t:IsA("Tool") and t:GetAttribute("GroupKey")
+				if typeof(key) == "string" and not have[key] then
+					have[key] = t
+				elseif t:IsA("Tool") and t:GetAttribute("ItemId") then
+					t:Destroy() -- herramienta vieja (sin grupo) o repetida
 				end
 			end
 		end
 	end
-	local want: { [string]: Pet } = {}
+	local groups: { [string]: { Pet } } = {}
 	for _, pet in p.pets do
-		if not pet.slot and not pet.inc then
-			want[pet.id] = pet
+		if not pet.slot and not pet.inc and not pet.hatching then
+			local key = groupKey(pet)
+			groups[key] = groups[key] or {}
+			table.insert(groups[key], pet)
 		end
 	end
-	for id, t in have do
-		local pet = want[id]
-		if not pet or t:GetAttribute("ItemKind") ~= (if pet.egg then "egg" else "pet") then
+	for key, t in have do
+		if not groups[key] then
 			t:Destroy()
-			have[id] = nil
+			have[key] = nil
 		end
 	end
-	for id, pet in want do
-		if not have[id] then
-			makeTool(pet).Parent = backpack
+	for key, list in groups do
+		local t = have[key]
+		if not t then
+			t = makeTool(list[1])
+			t:SetAttribute("GroupKey", key)
+			t.Parent = backpack
+		end
+		local tool = t :: Tool
+		tool:SetAttribute("ItemId", list[1].id)
+		tool:SetAttribute("Count", #list)
+		local base = (tool:GetAttribute("BaseName") :: string?) or tool.Name
+		local want = if #list > 1 then base .. " x" .. #list else base
+		if tool.Name ~= want then
+			tool.Name = want
 		end
 	end
 end

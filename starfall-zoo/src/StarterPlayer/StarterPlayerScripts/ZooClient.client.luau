@@ -228,6 +228,23 @@ local function track(model: Model)
 	if sp and sp.trail then
 		ensureTrail(e, sp.trail)
 	end
+	if e.egg then
+		-- el letrero con la cuenta regresiva queda quieto aunque el huevo tiemble
+		local bb = model:FindFirstChildWhichIsA("BillboardGui", true)
+		local holder = bb and bb.Parent
+		if bb and holder and holder:IsA("BasePart") then
+			local att = Instance.new("Attachment")
+			att.Name = "EggLabelAnchor"
+			att.WorldPosition = holder.Position
+			att.Parent = workspace.Terrain
+			bb.Adornee = att
+			model.AncestryChanged:Connect(function()
+				if not model:IsDescendantOf(workspace) then
+					att:Destroy()
+				end
+			end)
+		end
+	end
 	entries[model] = e
 	model.AncestryChanged:Connect(function()
 		if not model:IsDescendantOf(workspace) then
@@ -591,8 +608,8 @@ RunService.RenderStepped:Connect(function(dt)
 			if far then continue end
 			local left = e.hatchAt - now
 			local k = math.clamp(1 - left / 30, 0.05, 1)
-			local shake = math.sin(s * (4 + k * 20)) * (0.03 + k * 0.18)
-			local hop = if left < 5 then math.abs(math.sin(s * 9)) * 0.25 else 0
+			local shake = math.sin(s * (3 + k * 9)) * (0.02 + k * 0.07)
+			local hop = if left < 5 then math.abs(math.sin(s * 7)) * 0.12 else 0
 			root = e.base * CFrame.new(0, hop, 0) * CFrame.Angles(shake, s * 0.6, shake * 0.6)
 			if updateLabels and e.label then
 				e.label.Text = if left > 0 then e.name .. "\nNace en " .. mmss(left) else e.name .. "\n¡Naciendo!"

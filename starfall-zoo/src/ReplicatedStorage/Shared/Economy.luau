@@ -3,7 +3,8 @@
 local Economy = {}
 
 -- Monedas por segundo de cada criatura según su rareza (tier 1..9)
-Economy.CPS = { 1, 3, 8, 22, 70, 250, 800, 3000, 12000 }
+-- curva más suave: cada rareza vale ~2,3x la anterior (antes saltaba hasta 4x)
+Economy.CPS = { 1, 2, 5, 11, 25, 60, 140, 330, 800 }
 
 -- Mutaciones: se deciden al conseguir el huevo y se descubren al nacer
 Economy.MUTATIONS = {
@@ -71,7 +72,7 @@ function Economy.cooldown(level: number, weaponCooldown: number?): number
 	return (weaponCooldown or 0.32) * 0.92 ^ level
 end
 function Economy.walkSpeed(level: number): number
-	return 16 + 2.4 * level
+	return 24 + 3 * level
 end
 -- multiplica el peso de las rarezas Rara y superiores en TUS meteoritos
 function Economy.luck(level: number): number
@@ -86,11 +87,11 @@ end
 -- Corral (tu terreno): las mascotas viven y caminan libres adentro. Se agranda pagando.
 Economy.DOME = {
 	{ radius = 38, slots = 6 },
-	{ radius = 48, slots = 10, cost = 2000 },
-	{ radius = 58, slots = 15, cost = 15000 },
-	{ radius = 70, slots = 21, cost = 120000 },
-	{ radius = 84, slots = 28, cost = 900000 },
-	{ radius = 100, slots = 36, cost = 6000000 },
+	{ radius = 48, slots = 10, cost = 1500 },
+	{ radius = 58, slots = 15, cost = 9000 },
+	{ radius = 70, slots = 21, cost = 50000 },
+	{ radius = 84, slots = 28, cost = 250000 },
+	{ radius = 100, slots = 36, cost = 1200000 },
 }
 Economy.LAND_RADIUS = 110 -- radio máximo posible del corral
 function Economy.corralRadius(level: number): number
@@ -120,7 +121,8 @@ Economy.TUTORIAL = {
 Economy.MAX_ITEMS = 200 -- tope de seguridad del inventario total
 
 -- Huevos: segundos de incubación, por nivel de rareza
-Economy.INCUBATE = { 8, 12, 18, 25, 35, 45, 60, 75, 90 }
+-- más espera: las rarezas altas tardan varios minutos (se ve la cuenta regresiva en la incubadora)
+Economy.INCUBATE = { 20, 35, 60, 90, 150, 240, 360, 480, 600 }
 -- duración aproximada de la animación de nacimiento
 Economy.HATCH_SHOW = { 4, 4.5, 5, 6, 7, 8.5, 10, 11.5, 14 }
 Economy.EGG_SELL = 0.5 -- un huevo vale la mitad que la mascota
@@ -130,7 +132,7 @@ Economy.MARKET_EVERY = 300
 Economy.MARKET_SIZE = 6
 Economy.MARKET_LUCK = 6
 function Economy.eggPrice(tier: number): number
-	return math.floor(Economy.CPS[tier] * 90 + 50)
+	return math.floor(Economy.CPS[tier] * 180 + 60)
 end
 
 -- Ganancias sin conexión

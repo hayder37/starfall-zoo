@@ -26,7 +26,8 @@ gui.Parent = player:WaitForChild("PlayerGui")
 local card = Instance.new("Frame")
 card.AnchorPoint = Vector2.new(1, 0)
 card.Position = UDim2.new(1, -16, 0, 120)
-card.Size = UDim2.fromOffset(310, 104)
+card.Size = UDim2.fromOffset(240, 72)
+card.BackgroundTransparency = 0.12
 card.BackgroundColor3 = Color3.fromRGB(30, 24, 60)
 card.Visible = false
 card.Parent = gui
@@ -49,12 +50,12 @@ local function label(text: string, size: number, color: Color3, y: number, h: nu
 	l.Parent = card
 	return l
 end
-local title = label("Tutorial 1/" .. TOTAL, 15, Color3.fromRGB(255, 205, 80), 8, 18)
-local body = label("", 16, Color3.new(1, 1, 1), 28, 44)
-local reward = label("", 14, Color3.fromRGB(120, 235, 150), 76, 18)
+local title = label("Tutorial 1/" .. TOTAL, 12, Color3.fromRGB(255, 205, 80), 5, 14)
+local body = label("", 13, Color3.new(1, 1, 1), 19, 32)
+local reward = label("", 11, Color3.fromRGB(120, 235, 150), 51, 13)
 local bar = Instance.new("Frame")
-bar.Position = UDim2.new(0, 14, 1, -8)
-bar.Size = UDim2.new(1, -28, 0, 4)
+bar.Position = UDim2.new(0, 14, 1, -6)
+bar.Size = UDim2.new(1, -28, 0, 3)
 bar.BackgroundColor3 = Color3.fromRGB(60, 50, 100)
 bar.BorderSizePixel = 0
 bar.Parent = card

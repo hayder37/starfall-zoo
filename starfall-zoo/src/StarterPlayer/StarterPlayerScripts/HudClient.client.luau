@@ -30,6 +30,7 @@ local state: any = nil
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "Hud"
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling -- cada panel tapa por completo a los de atrás
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 5
@@ -167,20 +168,20 @@ luckChip.Visible = false
 -- ===== Barra de meta (arriba al centro) =====
 local goal = Instance.new("Frame")
 goal.AnchorPoint = Vector2.new(0.5, 0)
-goal.Position = UDim2.new(0.5, 0, 0, 14)
-goal.Size = UDim2.fromOffset(380, 46)
+goal.Position = UDim2.new(0.5, 0, 0, 8)
+goal.Size = UDim2.fromOffset(300, 32)
 goal.BackgroundColor3 = BG
 goal.BackgroundTransparency = 0.1
 corner(goal, 14)
 stroke(goal, Color3.fromRGB(110, 90, 200), 2)
 goal.Parent = gui
-local goalText = label(goal, "", 14, TEXT, Enum.Font.GothamBold)
-goalText.Position = UDim2.fromOffset(14, 4)
-goalText.Size = UDim2.new(1, -28, 0, 20)
+local goalText = label(goal, "", 11, TEXT, Enum.Font.GothamBold)
+goalText.Position = UDim2.fromOffset(10, 3)
+goalText.Size = UDim2.new(1, -20, 0, 14)
 goalText.TextXAlignment = Enum.TextXAlignment.Center
 local goalBack = Instance.new("Frame")
-goalBack.Position = UDim2.new(0, 14, 0, 28)
-goalBack.Size = UDim2.new(1, -28, 0, 10)
+goalBack.Position = UDim2.new(0, 12, 0, 20)
+goalBack.Size = UDim2.new(1, -24, 0, 6)
 goalBack.BackgroundColor3 = BG2
 corner(goalBack, 5)
 goalBack.Parent = goal
@@ -412,11 +413,113 @@ openEvent.Event:Connect(function(name: string)
 	openPanel(name)
 end)
 
+-- ===== Modelos 3D en la interfaz (huevos y mascotas que giran) =====
+local assetsFolder = ReplicatedStorage:WaitForChild("Assets")
+local spinners: { { m: Model, vp: ViewportFrame, seed: number } } = {}
+RunService.RenderStepped:Connect(function()
+	local t = os.clock()
+	for i = #spinners, 1, -1 do
+		local s = spinners[i]
+		if not s.vp.Parent then
+			table.remove(spinners, i)
+		elseif s.vp.Visible and openName ~= nil then
+			s.m:PivotTo(CFrame.Angles(0, t * 1.1 + s.seed, 0))
+		end
+	end
+end)
+local function modelViewport(parent: Instance, model: Model, zoom: number?, static: boolean?): ViewportFrame
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.fromScale(1, 1)
+	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(185, 180, 215)
+	vp.LightColor = Color3.new(1, 1, 1)
+	vp.LightDirection = Vector3.new(-0.5, -1, -0.6)
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 28
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	local cf, size = model:GetBoundingBox()
+	model.WorldPivot = cf
+	model:PivotTo(CFrame.Angles(0, -0.6, 0))
+	model.Parent = vp
+	local r = size.Magnitude
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, r * 0.2, r * 1.75 * (zoom or 1)), Vector3.zero)
+	vp.Parent = parent
+	if not static then
+		table.insert(spinners, { m = model, vp = vp, seed = math.random() * 6 })
+	end
+	return vp
+end
+local function eggModel(rarityId: string): Model?
+	local eggs = assetsFolder:FindFirstChild("Eggs")
+	local src = eggs and eggs:FindFirstChild(rarityId)
+	if not (src and src:IsA("BasePart")) then
+		return nil
+	end
+	local m = Instance.new("Model")
+	local c = src:Clone()
+	c.Anchored = true
+	c.Parent = m
+	return m
+end
+local function petModel(key: string): Model?
+	local rigs = assetsFolder:FindFirstChild("PetRigs")
+	local rig = rigs and rigs:FindFirstChild(key)
+	if not rig then
+		return nil
+	end
+	local m = Instance.new("Model")
+	for _, p in rig:GetChildren() do
+		if p:IsA("BasePart") then
+			local rest = p:GetAttribute("Rest")
+			local rs = p:GetAttribute("RestSize")
+			local c = p:Clone()
+			for _, x in c:GetChildren() do
+				if not x:IsA("SurfaceAppearance") and not x:IsA("Decal") then
+					x:Destroy()
+				end
+			end
+			c.Anchored = true
+			if typeof(rest) == "CFrame" then c.CFrame = rest end
+			if typeof(rs) == "Vector3" then c.Size = rs end
+			if p:GetAttribute("Hidden") then c.Transparency = 1 end
+			c.Parent = m
+		end
+	end
+	return m
+end
+-- vitrina: fondo del color de la rareza, brillo detrás y el modelo girando
+local function showcase(card: Instance, color: Color3, model: Model?, height: number, zoom: number?, static: boolean?): Frame
+	local stage = Instance.new("Frame")
+	stage.Position = UDim2.fromOffset(8, 8)
+	stage.Size = UDim2.new(1, -16, 0, height)
+	stage.BackgroundColor3 = color:Lerp(Color3.new(0, 0, 0), 0.55)
+	corner(stage, 10)
+	stage.Parent = card
+	local sg = Instance.new("UIGradient")
+	sg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(90, 80, 130))
+	sg.Rotation = 90
+	sg.Parent = stage
+	local glow = Instance.new("Frame")
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.Position = UDim2.fromScale(0.5, 0.55)
+	glow.Size = UDim2.fromScale(0.8, 0.8)
+	glow.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	glow.BackgroundColor3 = color
+	glow.BackgroundTransparency = 0.6
+	corner(glow, 999)
+	glow.Parent = stage
+	if model then
+		modelViewport(stage, model, zoom, static)
+	end
+	return stage
+end
+
 -- ===== Mascotas =====
 local petsPanel = makePanel("pets", "Tus mascotas")
 do
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(176, 132)
+	grid.CellSize = UDim2.fromOffset(176, 200)
 	grid.CellPadding = UDim2.fromOffset(10, 10)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = petsPanel.body
@@ -502,9 +605,12 @@ renderers.pets = function()
 		corner(card, 12)
 		stroke(card, if mut then mut.color else r.color, if pet.placed then 3 else 1.5)
 		card.Parent = body
+		if i <= 60 then
+			showcase(card, if mut then mut.color else r.color, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 58, if pet.egg then 0.8 else 0.62, i > 18)
+		end
 		local title = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature
 		local name = label(card, title, 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
-		name.Position = UDim2.fromOffset(10, 8)
+		name.Position = UDim2.fromOffset(10, 72)
 		name.Size = UDim2.new(1, -20, 0, 18)
 		name.TextTruncate = Enum.TextTruncate.AtEnd
 		local infoText
@@ -514,7 +620,7 @@ renderers.pets = function()
 			infoText = r.name .. "  •  " .. Eco.format(Eco.petCps(r.tier, pet.m)) .. "/s"
 		end
 		local info = label(card, infoText, 13, MUTED)
-		info.Position = UDim2.fromOffset(10, 28)
+		info.Position = UDim2.fromOffset(10, 92)
 		info.Size = UDim2.new(1, -20, 0, 16)
 		local whereText, whereColor
 		if pet.hatching then
@@ -527,20 +633,20 @@ renderers.pets = function()
 			whereText, whereColor = if pet.placed then "En el corral" else "En la mochila", if pet.placed then GREEN else MUTED
 		end
 		local where = label(card, whereText, 13, whereColor)
-		where.Position = UDim2.fromOffset(10, 46)
+		where.Position = UDim2.fromOffset(10, 110)
 		where.Size = UDim2.new(1, -20, 0, 16)
 		if pet.hatching then
 			continue
 		end
 		local toggle = button(card, if pet.placed then "Quitar" else (if pet.egg then "Incubar" else "Colocar"), if pet.placed then BG else GREEN, if pet.placed then TEXT else nil)
-		toggle.Position = UDim2.fromOffset(10, 78)
+		toggle.Position = UDim2.fromOffset(10, 142)
 		toggle.Size = UDim2.new(0.5, -14, 0, 40)
 		toggle.Activated:Connect(function()
 			act({ a = if pet.placed then "store" else "place", id = pet.id })
 		end)
 		local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m) * Eco.SELL_FACTOR
 		local sell = button(card, "Vender\n★" .. Eco.format(value), GOLD)
-		sell.Position = UDim2.new(0.5, 4, 0, 78)
+		sell.Position = UDim2.new(0.5, 4, 0, 142)
 		sell.Size = UDim2.new(0.5, -14, 0, 40)
 		sell.TextSize = 12
 		sell.Activated:Connect(function()
@@ -558,7 +664,7 @@ end
 local marketPanel = makePanel("market", "Tienda de Huevos")
 do
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(176, 150)
+	grid.CellSize = UDim2.fromOffset(186, 238)
 	grid.CellPadding = UDim2.fromOffset(10, 10)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = marketPanel.body
@@ -597,24 +703,36 @@ renderers.market = function()
 			corner(card, 12)
 			stroke(card, if mut then mut.color else r.color, 2)
 			card.Parent = body
-			local kindL = label(card, if o.kind == "egg" then "HUEVO" else "MASCOTA", 11, MUTED, Enum.Font.GothamBlack)
-			kindL.Position = UDim2.fromOffset(10, 6)
-			kindL.Size = UDim2.new(1, -20, 0, 14)
-			local name = label(card, if o.kind == "egg" then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature, 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
-			name.Position = UDim2.fromOffset(10, 22)
-			name.Size = UDim2.new(1, -20, 0, 18)
+			local stage = showcase(card, r.color, if o.kind == "egg" then eggModel(r.id) else petModel(r.id), 120, 1.1, false)
+			local ribbon = label(stage, string.upper(r.name), 11, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+			ribbon.BackgroundTransparency = 0
+			ribbon.BackgroundColor3 = r.color:Lerp(Color3.new(0, 0, 0), 0.25)
+			ribbon.Position = UDim2.fromOffset(6, 6)
+			ribbon.AutomaticSize = Enum.AutomaticSize.X
+			ribbon.Size = UDim2.fromOffset(0, 18)
+			corner(ribbon, 9)
+			local pad = Instance.new("UIPadding")
+			pad.PaddingLeft = UDim.new(0, 8)
+			pad.PaddingRight = UDim.new(0, 8)
+			pad.Parent = ribbon
+			local stockL = label(stage, if o.stock > 0 then "x" .. o.stock else "AGOTADO", 12, if o.stock > 0 then Color3.new(1, 1, 1) else RED, Enum.Font.GothamBlack)
+			stockL.AnchorPoint = Vector2.new(1, 0)
+			stockL.Position = UDim2.new(1, -8, 0, 6)
+			stockL.Size = UDim2.fromOffset(70, 18)
+			stockL.TextXAlignment = Enum.TextXAlignment.Right
+			local name = label(card, if o.kind == "egg" then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature, 17, r.color:Lerp(Color3.new(1, 1, 1), 0.25), Enum.Font.FredokaOne)
+			name.Position = UDim2.fromOffset(10, 134)
+			name.Size = UDim2.new(1, -20, 0, 20)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			local info = label(card, if o.kind == "egg" then "Nace con su mutación sorpresa" else r.name .. " • " .. Eco.format(Eco.petCps(r.tier, o.m)) .. "/s", 12, MUTED)
-			info.Position = UDim2.fromOffset(10, 44)
+			local info = label(card, if o.kind == "egg" then string.format("Nace en %s  •  %s/s", mmss(Eco.INCUBATE[r.tier]), Eco.format(Eco.CPS[r.tier])) else r.name .. " • " .. Eco.format(Eco.petCps(r.tier, o.m)) .. "/s", 12, MUTED)
+			info.Position = UDim2.fromOffset(10, 156)
 			info.Size = UDim2.new(1, -20, 0, 16)
 			info.TextTruncate = Enum.TextTruncate.AtEnd
-			local stockL = label(card, if o.stock > 0 then "Quedan " .. o.stock else "Agotado", 13, if o.stock > 0 then GREEN else RED)
-			stockL.Position = UDim2.fromOffset(10, 64)
-			stockL.Size = UDim2.new(1, -20, 0, 16)
 			local can = o.stock > 0 and coins ~= nil and coins.Value >= o.price
-			local b = button(card, "★ " .. Eco.format(o.price), if can then GOLD else BG, if can then nil else MUTED)
-			b.Position = UDim2.fromOffset(10, 96)
-			b.Size = UDim2.new(1, -20, 0, 42)
+			local b = button(card, if o.stock <= 0 then "Agotado" else "★ " .. Eco.format(o.price), if can then Color3.fromRGB(60, 215, 120) else Color3.fromRGB(18, 16, 30), if can then Color3.fromRGB(10, 50, 25) else MUTED)
+			b.Position = UDim2.fromOffset(10, 182)
+			b.Size = UDim2.new(1, -20, 0, 46)
+			b.TextSize = 18
 			b.Activated:Connect(function()
 				act({ a = "buy", key = o.key })
 			end)
@@ -632,16 +750,17 @@ renderers.market = function()
 			corner(card, 12)
 			stroke(card, if mut then mut.color else r.color, 1.5)
 			card.Parent = body
+			showcase(card, if mut then mut.color else r.color, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 120, if pet.egg then 1.05 else 0.85, n > 12)
 			local name = label(card, if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature, 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
-			name.Position = UDim2.fromOffset(10, 14)
+			name.Position = UDim2.fromOffset(10, 134)
 			name.Size = UDim2.new(1, -20, 0, 18)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
 			local info = label(card, if pet.egg then "Huevo sin abrir" else r.name .. " • " .. Eco.format(Eco.petCps(r.tier, pet.m)) .. "/s", 12, MUTED)
-			info.Position = UDim2.fromOffset(10, 38)
+			info.Position = UDim2.fromOffset(10, 156)
 			info.Size = UDim2.new(1, -20, 0, 16)
 			local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m) * Eco.SELL_FACTOR
 			local b = button(card, "Vender ★" .. Eco.format(value), GOLD)
-			b.Position = UDim2.fromOffset(10, 96)
+			b.Position = UDim2.fromOffset(10, 182)
 			b.Size = UDim2.new(1, -20, 0, 42)
 			b.TextSize = 14
 			b.Activated:Connect(function()
@@ -1283,6 +1402,7 @@ local function modal(titleText: string, lines: { string }, buttonText: string, c
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
 	f.Position = UDim2.fromScale(0.5, 0.5)
 	f.Size = UDim2.fromOffset(500, 120 + #lines * 28)
+	f.ZIndex = 20
 	f.BackgroundColor3 = BG
 	corner(f, 18)
 	stroke(f, color, 3)

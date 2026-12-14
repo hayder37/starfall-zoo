@@ -44,7 +44,7 @@ local byPlayer: { [Player]: Land } = {}
 
 local terrainParams = RaycastParams.new()
 terrainParams.FilterType = Enum.RaycastFilterType.Include
-terrainParams.FilterDescendantsInstances = { workspace.Terrain }
+terrainParams.FilterDescendantsInstances = { workspace.Terrain, workspace:WaitForChild("Moon"):WaitForChild("Floor") }
 
 function Zoo.groundY(x: number, z: number): number
 	local hit = workspace:Raycast(Vector3.new(x, 300, z), Vector3.new(0, -700, 0), terrainParams)

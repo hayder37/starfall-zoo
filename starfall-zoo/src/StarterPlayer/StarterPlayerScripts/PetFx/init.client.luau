@@ -464,7 +464,7 @@ end
 -- ===== Utilidades de animación =====
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
-groundParams.FilterDescendantsInstances = { workspace.Terrain }
+groundParams.FilterDescendantsInstances = { workspace.Terrain, workspace:WaitForChild("Moon"):WaitForChild("Floor") }
 
 local function groundBelow(pos: Vector3): number
 	local hit = workspace:Raycast(pos + Vector3.new(0, 4, 0), Vector3.new(0, -80, 0), groundParams)

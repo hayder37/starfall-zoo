@@ -37,6 +37,33 @@ local function dress(char: Model)
 	if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 then
 		return
 	end
+	-- Cuerpo cuadrado y gordito (bloques clásicos de Roblox, más ancho y un poco más bajo)
+	if not char:GetAttribute("Blocky") then
+		char:SetAttribute("Blocky", true)
+		local ok, applied = pcall(function()
+			return hum:GetAppliedDescription()
+		end)
+		if ok and applied then
+			local desc = applied:Clone()
+			desc.Head, desc.Torso, desc.LeftArm, desc.RightArm, desc.LeftLeg, desc.RightLeg = 0, 0, 0, 0, 0, 0
+			desc.Shirt, desc.Pants, desc.GraphicTShirt = 0, 0, 0
+			desc.HatAccessory, desc.HairAccessory, desc.FaceAccessory, desc.NeckAccessory = "", "", "", ""
+			desc.ShouldersAccessory, desc.FrontAccessory, desc.BackAccessory, desc.WaistAccessory = "", "", "", ""
+			pcall(function()
+				desc:SetAccessories({}, true)
+			end)
+			desc.HeightScale = 0.92
+			desc.WidthScale = 1.3
+			desc.DepthScale = 1.3
+			desc.HeadScale = 1.1
+			desc.BodyTypeScale = 0
+			desc.ProportionScale = 0
+			desc.TorsoColor, desc.LeftArmColor, desc.RightArmColor, desc.LeftLegColor, desc.RightLegColor = WHITE, WHITE, WHITE, WHITE, WHITE
+			pcall(function()
+				hum:ApplyDescription(desc)
+			end)
+		end
+	end
 	local old = char:FindFirstChild("AstronautSuit")
 	if old then old:Destroy() end
 	-- quitar ropa y accesorios (no caben en el casco)
