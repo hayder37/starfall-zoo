@@ -17,7 +17,8 @@ local RAIL_COLORS = {
 	["Mi corral"] = Color3.fromRGB(30, 180, 200),
 	["Mercado"] = Color3.fromRGB(235, 170, 30),
 }
-local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Regalos", "Ir al centro", "Mercado" }
+RAIL_COLORS["Misiones"] = Color3.fromRGB(40, 175, 150)
+local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Misiones", "Regalos", "Ir al centro", "Mercado" }
 
 local function uiScale(): number
 	local h = camera.ViewportSize.Y
@@ -45,7 +46,7 @@ local rails: { TextButton } = {}
 -- Menú de la izquierda: baldosas cuadradas con ícono grande y nombre abajo (en dos columnas)
 local ICONS = {
 	["Probabilidades"] = "🎲", ["Índice"] = "📖", ["Mascotas"] = "🐾", ["Mejoras"] = "⚡",
-	["Regalos"] = "🎁", ["Ir al centro"] = "🏠", ["Mercado"] = "🥚",
+	["Regalos"] = "🎁", ["Ir al centro"] = "🏠", ["Mercado"] = "🥚", ["Misiones"] = "📜",
 }
 local CAPTIONS = { ["Mercado"] = "Tienda", ["Ir al centro"] = "Mi corral", ["Probabilidades"] = "Suerte" }
 local TweenService0 = game:GetService("TweenService")

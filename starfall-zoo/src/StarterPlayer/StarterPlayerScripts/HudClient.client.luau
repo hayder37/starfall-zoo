@@ -1656,6 +1656,265 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
+-- ===== Misiones diarias =====
+local missionsBtn = railButton("Misiones", 0)
+local misBadge = Instance.new("TextLabel")
+misBadge.AnchorPoint = Vector2.new(0.5, 0.5)
+misBadge.Position = UDim2.new(1, -4, 0, 4)
+misBadge.Size = UDim2.fromOffset(24, 24)
+misBadge.BackgroundColor3 = RED
+misBadge.TextColor3 = Color3.new(1, 1, 1)
+misBadge.Font = Enum.Font.FredokaOne
+misBadge.TextSize = 15
+misBadge.ZIndex = 5
+misBadge.Visible = false
+corner(misBadge, 12)
+misBadge.Parent = missionsBtn
+
+local misPanel = makePanel("missions", "Misiones de hoy")
+widen(misPanel, 720)
+do
+	local l = Instance.new("UIListLayout")
+	l.Padding = UDim.new(0, 10)
+	l.SortOrder = Enum.SortOrder.LayoutOrder
+	l.Parent = misPanel.body
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.Parent = misPanel.body
+end
+local MIS_COLORS = { Color3.fromRGB(90, 160, 255), Color3.fromRGB(255, 150, 70), Color3.fromRGB(90, 210, 130), Color3.fromRGB(200, 120, 255) }
+
+local function untilReset(): number
+	return 86400 - (os.time() % 86400)
+end
+local function hms(sec: number): string
+	sec = math.max(0, math.floor(sec))
+	return string.format("%d:%02d:%02d", sec // 3600, (sec // 60) % 60, sec % 60)
+end
+local function misCounts(mis: any): (number, number, boolean)
+	local ready, claimed = 0, 0
+	for _, m in mis.list do
+		if m.claimed then
+			claimed += 1
+		elseif m.have >= m.need then
+			ready += 1
+		end
+	end
+	return ready, claimed, claimed == #mis.list and not mis.chest
+end
+local function updateMisBadge()
+	local mis = state and state.mis
+	if not mis then
+		misBadge.Visible = false
+		return
+	end
+	local ready, _, chestReady = misCounts(mis)
+	local n = ready + (if chestReady then 1 else 0)
+	misBadge.Visible = n > 0
+	misBadge.Text = tostring(n)
+end
+local function fmtProgress(m: any): string
+	if m.id == "coins" then
+		return Eco.format(m.have) .. " / " .. Eco.format(m.need)
+	end
+	return string.format("%d / %d", m.have, m.need)
+end
+
+local chestIcon: TextLabel? = nil
+local chestReadyNow = false
+renderers.missions = function()
+	local mis = state and state.mis
+	if not mis then return end
+	local body = misPanel.body
+	for _, c in body:GetChildren() do
+		if c:IsA("Frame") then c:Destroy() end
+	end
+	misPanel.sub.Text = "⏱ Nuevas misiones en " .. hms(untilReset()) .. "   •   Completa las 4 para abrir el cofre"
+	local _, claimed, chestReady = misCounts(mis)
+	chestReadyNow = chestReady
+	-- cofre del día
+	local chestCol = Color3.fromRGB(255, 190, 60)
+	local cf = Instance.new("Frame")
+	cf.LayoutOrder = 0
+	cf.Size = UDim2.new(1, 0, 0, 120)
+	cf.BackgroundColor3 = chestCol:Lerp(BG, 0.75)
+	corner(cf, 18)
+	local cst = Instance.new("UIStroke")
+	cst.Color = chestCol
+	cst.Thickness = if chestReady then 4 else 2.5
+	cst.Parent = cf
+	local cg = Instance.new("UIGradient")
+	cg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(160, 140, 180))
+	cg.Rotation = 90
+	cg.Parent = cf
+	cf.Parent = body
+	local box = Instance.new("Frame")
+	box.AnchorPoint = Vector2.new(0, 0.5)
+	box.Position = UDim2.new(0, 14, 0.5, 0)
+	box.Size = UDim2.fromOffset(92, 92)
+	box.BackgroundColor3 = chestCol
+	corner(box, 20)
+	local bg = Instance.new("UIGradient")
+	bg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(200, 140, 60))
+	bg.Rotation = 90
+	bg.Parent = box
+	local bst = Instance.new("UIStroke")
+	bst.Color = Color3.new(1, 1, 1)
+	bst.Thickness = 2
+	bst.Transparency = 0.2
+	bst.Parent = box
+	box.Parent = cf
+	local icon = label(box, if mis.chest then "✅" else "🧰", 48, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	icon.Size = UDim2.fromScale(1, 1)
+	icon.TextScaled = true
+	local ip = Instance.new("UIPadding")
+	ip.PaddingTop = UDim.new(0, 14)
+	ip.PaddingBottom = UDim.new(0, 14)
+	ip.PaddingLeft = UDim.new(0, 14)
+	ip.PaddingRight = UDim.new(0, 14)
+	ip.Parent = icon
+	chestIcon = icon
+	local ct = outlined(label(cf, "Cofre del día", 22, Color3.new(1, 1, 1), Enum.Font.FredokaOne))
+	ct.Position = UDim2.fromOffset(122, 10)
+	ct.Size = UDim2.new(1, -300, 0, 26)
+	ct.TextXAlignment = Enum.TextXAlignment.Left
+	local chips = Instance.new("Frame")
+	chips.Position = UDim2.fromOffset(122, 40)
+	chips.Size = UDim2.new(1, -300, 0, 22)
+	chips.BackgroundTransparency = 1
+	chips.Parent = cf
+	local cl = Instance.new("UIListLayout")
+	cl.FillDirection = Enum.FillDirection.Horizontal
+	cl.Padding = UDim.new(0, 6)
+	cl.Parent = chips
+	pill(chips, "★ " .. Eco.format(mis.chestCoins), Color3.fromRGB(190, 140, 30))
+	pill(chips, string.format("🍀 Suerte x%d · %d min", Eco.LUCK_MULT, mis.chestLuck), Color3.fromRGB(40, 150, 80))
+	local er = Rarities.byId[mis.chestEgg]
+	if er then
+		pill(chips, "🥚 Huevo " .. er.name, er.color:Lerp(Color3.new(0, 0, 0), 0.3))
+	end
+	local track = Instance.new("Frame")
+	track.Position = UDim2.fromOffset(122, 74)
+	track.Size = UDim2.new(1, -300, 0, 24)
+	track.BackgroundColor3 = Color3.fromRGB(18, 14, 38)
+	corner(track, 12)
+	track.Parent = cf
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(claimed / math.max(1, #mis.list), 1)
+	fill.BackgroundColor3 = chestCol
+	corner(fill, 12)
+	local fg = Instance.new("UIGradient")
+	fg.Color = ColorSequence.new(Color3.fromRGB(255, 235, 140), chestCol)
+	fg.Rotation = 90
+	fg.Parent = fill
+	fill.Parent = track
+	local tt = outlined(label(track, string.format("%d / %d misiones reclamadas", claimed, #mis.list), 13, Color3.new(1, 1, 1), Enum.Font.FredokaOne))
+	tt.Size = UDim2.fromScale(1, 1)
+	tt.ZIndex = 2
+	local cb = button(cf, if mis.chest then "✔ Abierto" elseif chestReady then "¡Abrir cofre!" else "🔒", if chestReady then GREEN else Color3.fromRGB(40, 34, 64), if chestReady then Color3.fromRGB(20, 45, 25) else MUTED)
+	cb.AnchorPoint = Vector2.new(1, 0.5)
+	cb.Position = UDim2.new(1, -14, 0.5, 0)
+	cb.Size = UDim2.fromOffset(150, 62)
+	cb.TextSize = 20
+	cb.Activated:Connect(function()
+		if chestReady then
+			act({ a = "missionChest" })
+			box.Size = UDim2.fromOffset(116, 116)
+			TweenService:Create(box, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(92, 92) }):Play()
+		end
+	end)
+	-- misiones
+	for i, m in mis.list do
+		local col = MIS_COLORS[(i - 1) % #MIS_COLORS + 1]
+		local done = m.have >= m.need
+		local f = Instance.new("Frame")
+		f.LayoutOrder = i
+		f.Size = UDim2.new(1, 0, 0, 96)
+		f.BackgroundColor3 = col:Lerp(BG, if m.claimed then 0.9 else 0.8)
+		corner(f, 16)
+		local rs = Instance.new("UIStroke")
+		rs.Color = if done and not m.claimed then GREEN else col
+		rs.Thickness = if done and not m.claimed then 3.5 else 2
+		rs.Transparency = if m.claimed then 0.6 else 0
+		rs.Parent = f
+		local g = Instance.new("UIGradient")
+		g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 180))
+		g.Rotation = 90
+		g.Parent = f
+		f.Parent = body
+		local tile = Instance.new("Frame")
+		tile.AnchorPoint = Vector2.new(0, 0.5)
+		tile.Position = UDim2.new(0, 12, 0.5, 0)
+		tile.Size = UDim2.fromOffset(72, 72)
+		tile.BackgroundColor3 = col
+		tile.BackgroundTransparency = if m.claimed then 0.5 else 0
+		corner(tile, 16)
+		local tg = Instance.new("UIGradient")
+		tg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(160, 150, 200))
+		tg.Rotation = 90
+		tg.Parent = tile
+		tile.Parent = f
+		local ti = label(tile, if m.claimed then "✅" else m.icon, 36, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		ti.Size = UDim2.fromScale(1, 1)
+		ti.TextScaled = true
+		local tp = Instance.new("UIPadding")
+		tp.PaddingTop = UDim.new(0, 12)
+		tp.PaddingBottom = UDim.new(0, 12)
+		tp.PaddingLeft = UDim.new(0, 12)
+		tp.PaddingRight = UDim.new(0, 12)
+		tp.Parent = ti
+		local name = outlined(label(f, m.text, 18, if m.claimed then MUTED else Color3.new(1, 1, 1), Enum.Font.FredokaOne))
+		name.Position = UDim2.fromOffset(98, 10)
+		name.Size = UDim2.new(1, -280, 0, 24)
+		name.TextXAlignment = Enum.TextXAlignment.Left
+		name.TextTruncate = Enum.TextTruncate.AtEnd
+		local rw = pill(f, "★ " .. Eco.format(m.coins), Color3.fromRGB(190, 140, 30))
+		rw.Position = UDim2.fromOffset(98, 38)
+		local bar = Instance.new("Frame")
+		bar.Position = UDim2.fromOffset(98, 64)
+		bar.Size = UDim2.new(1, -280, 0, 20)
+		bar.BackgroundColor3 = Color3.fromRGB(18, 14, 38)
+		corner(bar, 10)
+		bar.Parent = f
+		local bf = Instance.new("Frame")
+		bf.Size = UDim2.fromScale(math.clamp(m.have / math.max(1, m.need), 0, 1), 1)
+		bf.BackgroundColor3 = if done then GREEN else col
+		corner(bf, 10)
+		bf.Parent = bar
+		local bt = outlined(label(bar, if m.claimed then "¡Completada!" else fmtProgress(m), 12, Color3.new(1, 1, 1), Enum.Font.FredokaOne))
+		bt.Size = UDim2.fromScale(1, 1)
+		bt.ZIndex = 2
+		local b = button(f, if m.claimed then "✔" elseif done then "¡Reclamar!" else "En curso", if done and not m.claimed then GREEN else Color3.fromRGB(40, 34, 64), if done and not m.claimed then Color3.fromRGB(20, 45, 25) else MUTED)
+		b.AnchorPoint = Vector2.new(1, 0.5)
+		b.Position = UDim2.new(1, -14, 0.5, 0)
+		b.Size = UDim2.fromOffset(150, 56)
+		b.TextSize = 19
+		b.Activated:Connect(function()
+			if done and not m.claimed then
+				act({ a = "mission", i = i })
+			end
+		end)
+	end
+end
+missionsBtn.Activated:Connect(function() openPanel("missions") end)
+-- el cofre listo salta y el reloj de reinicio corre
+RunService.RenderStepped:Connect(function()
+	if openName ~= "missions" then return end
+	if chestIcon and chestIcon.Parent and chestReadyNow then
+		local t = os.clock()
+		chestIcon.Rotation = math.sin(t * 16) * 10 * math.max(0, math.sin(t * 2.5)) ^ 3
+	end
+end)
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if openName == "missions" then
+			misPanel.sub.Text = "⏱ Nuevas misiones en " .. hms(untilReset()) .. "   •   Completa las 4 para abrir el cofre"
+		end
+	end
+end)
+
 upgradesBtn.Activated:Connect(function() openPanel("upgrades") end)
 giftsBtn.Activated:Connect(function() openPanel("gifts") end)
 
@@ -1982,3 +2241,29 @@ end)
 
 -- pedir el estado si el servidor ya lo envió antes de que existiera este script
 act({ a = "noop" })
+
+-- ===== Misiones: avisos y progreso en vivo =====
+notifyRemote.OnClientEvent:Connect(function(n: any)
+	local k = n.kind
+	if k ~= "mis" and k ~= "misDone" and k ~= "misClaim" and k ~= "misChest" then
+		return
+	end
+	if state and n.mis then
+		state.mis = n.mis
+	end
+	updateMisBadge()
+	if openName == "missions" and renderers.missions then
+		renderers.missions()
+	end
+	if k == "misDone" then
+		toast("✅ ¡Misión lista! " .. tostring(n.text) .. " — reclámala en Misiones", GREEN, false)
+	elseif k == "misClaim" then
+		toast("📜 +★" .. Eco.format(n.coins or 0) .. " por tu misión", GOLD, false)
+	elseif k == "misChest" then
+		local er = n.egg and Rarities.byId[n.egg]
+		toast("🧰 ¡Cofre del día! +★" .. Eco.format(n.coins or 0) .. ", suerte x" .. Eco.LUCK_MULT .. (if er then " y un Huevo " .. er.name else ""), GOLD, true)
+	end
+end)
+stateRemote.OnClientEvent:Connect(function()
+	task.defer(updateMisBadge)
+end)

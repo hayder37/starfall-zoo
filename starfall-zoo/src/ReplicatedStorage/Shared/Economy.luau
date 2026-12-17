@@ -115,13 +115,27 @@ function Economy.maxMeteors(dome: number, _extra: number?): number
 end
 
 -- Tutorial para jugadores nuevos (cada paso da un premio)
+-- Entrenamiento estelar: lo explica Lunito. text = objetivo corto; guide = lo que dice Lunito;
+-- button = botón del menú que se ilumina; where = a dónde apunta la guía en el mundo.
 Economy.TUTORIAL = {
-	{ text = "Sal de la base y rompe un meteorito con tu arma", coins = 150 },
-	{ text = "Ve a tu corral y pon el huevo en una incubadora", coins = 250 },
-	{ text = "Espera a que nazca tu primera mascota", coins = 400, egg = "Rare" },
-	{ text = "Compra una mejora en el botón Mejoras", coins = 800 },
-	{ text = "Compra la Pistola Lunar en la Armería Estelar (centro)", coins = 3000 },
-	{ text = "Agranda tu corral (Mascotas → Agrandar corral)", coins = 10000, egg = "Epic" },
+	{ text = "Rompe un meteorito en tu Zona de impacto", coins = 150, where = "zone", icon = "☄",
+		guide = "¡Hola, astronauta! Soy Lunito. Tus meteoritos caen detrás de tu corral, en la zona con líneas amarillas. Apúntale a uno y mantén clic para romperlo." },
+	{ text = "Pon el huevo en una incubadora", coins = 250, where = "corral", icon = "🥚",
+		guide = "¡Salió un huevo! Entra a tu cúpula y acércate a una incubadora con el huevo en la mano. También puedes usar Mascotas → Incubar." },
+	{ text = "Espera a que nazca tu mascota", coins = 400, egg = "Rare", where = "corral", icon = "⏳",
+		guide = "La incubadora muestra cuánto falta. Mientras tanto puedes romper más meteoritos. ¡Cada mascota te da monedas sin parar!" },
+	{ text = "Abre el Índice y mira tu mascota", coins = 300, button = "Índice", icon = "📖",
+		guide = "¡Nació! En el Índice ves todas las especies, cuánto producen y qué tan raras son dentro de su huevo." },
+	{ text = "Compra una mejora", coins = 800, button = "Mejoras", icon = "⚡",
+		guide = "Con tus monedas mejora tu arma, tu suerte, tu velocidad o tu mochila. ¡La suerte hace que caigan meteoritos más raros!" },
+	{ text = "Compra un huevo en la Tienda", coins = 1000, button = "Mercado", icon = "🛒",
+		guide = "La Tienda de la base central cambia cada pocos minutos. Cada huevo muestra qué animales pueden salir y con qué probabilidad." },
+	{ text = "Compra el Blaster Lunar en la Armería", coins = 3000, where = "armory", icon = "🔫",
+		guide = "La Armería Estelar está en la base central. Un blaster mejor rompe meteoritos mucho más rápido." },
+	{ text = "Agranda tu corral", coins = 10000, egg = "Epic", button = "Mascotas", icon = "🏠",
+		guide = "Más espacio = más mascotas = más monedas. Abre Mascotas y toca Agrandar corral. ¡Tu cúpula también se verá mejor!" },
+	{ text = "Reclama una misión diaria", coins = 5000, button = "Misiones", icon = "📜",
+		guide = "Cada día tienes misiones nuevas con premios. ¡Completa todas para abrir el cofre del día! Con esto terminas el entrenamiento." },
 }
 Economy.MAX_ITEMS = 200 -- tope de seguridad del inventario total
 

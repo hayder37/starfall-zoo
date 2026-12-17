@@ -92,7 +92,7 @@ local function defaultProfile(): Profile
 		v = 1, coins = 0, total = 0, pets = {}, index = index, captures = 0,
 		up = { power = 0, damage = 0, reload = 0, luck = 0, speed = 0, bag = 0 }, slots = 0, dome = 1,
 		weapons = { scrap = true }, weapon = "scrap", tut = 1,
-		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0, spx = {},
+		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0, spx = {}, tutv = 2,
 	}
 end
 
@@ -104,6 +104,13 @@ local function reconcile(data: any): Profile
 	if data.tut == nil then
 		-- jugadores que ya habían jugado no necesitan el tutorial
 		data.tut = if (data.captures or 0) > 0 then #Eco.TUTORIAL + 1 else 1
+	end
+	if data.tutv ~= 2 then
+		-- entrenamiento nuevo de 9 pasos: quien ya terminó el anterior no lo repite
+		local map = { 1, 2, 3, 5, 7, 8 }
+		local old = data.tut or 1
+		data.tut = if old > 6 then #Eco.TUTORIAL + 1 else (map[old] or 1)
+		data.tutv = 2
 	end
 	for k, v in d :: any do
 		if data[k] == nil then
@@ -595,6 +602,8 @@ local function clientPets(p: Profile): { any }
 	return list
 end
 
+local ensureMissions: (Player, Profile) -> any -- (se define más abajo, en Misiones diarias)
+
 local function sendState(player: Player)
 	local p = profiles[player]
 	local s = sessions[player]
@@ -626,6 +635,7 @@ local function sendState(player: Player)
 		weapons = p.weapons,
 		weapon = p.weapon,
 		tut = p.tut,
+		mis = ensureMissions(player, p),
 	})
 end
 
@@ -704,7 +714,91 @@ local function notify(player: Player, payload: { [string]: any })
 	notifyRemote:FireClient(player, payload)
 end
 
+-- ===== Misiones diarias =====
+-- 4 misiones cada día (iguales para el mismo jugador ese día) y un cofre al completarlas todas.
+local MISSION_POOL = {
+	{ id = "break", text = "Rompe %d meteoritos", icon = "☄", amounts = { 8, 15, 25 }, base = 300 },
+	{ id = "hatch", text = "Haz nacer %d huevos", icon = "🥚", amounts = { 2, 4, 6 }, base = 400 },
+	{ id = "rare", text = "Consigue %d meteoritos Raros o mejores", icon = "💎", amounts = { 1, 3, 5 }, base = 500 },
+	{ id = "epic", text = "Consigue %d meteoritos Épicos o mejores", icon = "🌟", amounts = { 1, 2 }, base = 900 },
+	{ id = "coins", text = "Gana ★%s monedas", icon = "★", amounts = { 1, 2, 3 }, base = 350 },
+	{ id = "shop", text = "Compra %d huevos en la Tienda", icon = "🛒", amounts = { 1, 2 }, base = 450 },
+	{ id = "upgrade", text = "Compra %d mejoras", icon = "⚡", amounts = { 1, 2, 3 }, base = 400 },
+	{ id = "sell", text = "Vende %d mascotas o huevos", icon = "💰", amounts = { 2, 4 }, base = 300 },
+	{ id = "giant", text = "Ayuda a romper el meteorito gigante", icon = "🌑", amounts = { 1 }, base = 1200 },
+	{ id = "discover", text = "Descubre %d especie nueva", icon = "📖", amounts = { 1 }, base = 1000 },
+}
+local MISSIONS_PER_DAY = 4
+local payingMission = false
+local misPushAt: { [Player]: number } = {}
+
+function ensureMissions(player: Player, p: Profile): any
+	local mis = (p :: any).mis
+	if type(mis) == "table" and mis.day == today() then
+		return mis
+	end
+	local day = today()
+	local seed = player.UserId % 100000
+	for k = 1, #day do
+		seed = (seed * 31 + string.byte(day, k)) % 2147483
+	end
+	local r = Random.new(seed)
+	local cps = math.max(1, cpsOf(p))
+	local pool = table.clone(MISSION_POOL)
+	local list = {}
+	while #list < MISSIONS_PER_DAY and #pool > 0 do
+		local def = table.remove(pool, r:NextInteger(1, #pool))
+		local k = r:NextInteger(1, #def.amounts)
+		local need = def.amounts[k]
+		local text
+		if def.id == "coins" then
+			need = math.max(2000, math.floor(cps * 240 * k / 100) * 100)
+			text = string.format(def.text, Eco.format(need))
+		else
+			text = string.format(def.text, need)
+		end
+		local coins = math.floor((def.base * k + cps * 60 * k) / 10) * 10
+		table.insert(list, { id = def.id, icon = def.icon, text = text, need = need, have = 0, claimed = false, coins = coins })
+	end
+	mis = {
+		day = day, list = list, chest = false,
+		chestCoins = math.floor((3000 + cps * 300) / 10) * 10, chestLuck = 10,
+		chestEgg = if p.dome >= 4 then "Legendary" elseif p.dome >= 2 then "Epic" else "Rare",
+	}
+	;(p :: any).mis = mis
+	return mis
+end
+
+-- suma progreso a las misiones del tipo "id"
+local function missionEvent(player: Player, p: Profile, id: string, amount: number)
+	if payingMission or amount <= 0 then
+		return
+	end
+	local mis = ensureMissions(player, p)
+	local changed, finished = false, nil
+	for _, m in mis.list do
+		if m.id == id and not m.claimed and m.have < m.need then
+			m.have = math.min(m.need, m.have + amount)
+			changed = true
+			if m.have >= m.need then
+				finished = m
+			end
+		end
+	end
+	if not changed then
+		return
+	end
+	if finished then
+		notifyRemote:FireClient(player, { kind = "misDone", text = finished.text, icon = finished.icon, mis = mis })
+		misPushAt[player] = os.clock()
+	elseif id ~= "coins" or os.clock() - (misPushAt[player] or 0) > 2 then
+		misPushAt[player] = os.clock()
+		notifyRemote:FireClient(player, { kind = "mis", mis = mis })
+	end
+end
+
 local function addCoins(player: Player, p: Profile, amount: number)
+	missionEvent(player, p, "coins", amount)
 	p.coins += amount
 	p.total += amount
 	local stats = player:FindFirstChild("leaderstats")
@@ -792,6 +886,9 @@ function Service.giveEgg(player: Player, rarityId: string): boolean
 	end
 	p.captures += 1
 	p.index[rarityId] = (p.index[rarityId] or 0) + 1
+	missionEvent(player, p, "break", 1)
+	if rarity.tier >= 3 then missionEvent(player, p, "rare", 1) end
+	if rarity.tier >= 4 then missionEvent(player, p, "epic", 1) end
 	s.waveCaptures += 1
 	s.waveBest = math.max(s.waveBest, rarity.tier)
 	local stats = player:FindFirstChild("leaderstats")
@@ -841,6 +938,7 @@ function Service.giantReward(player: Player, breaker: boolean)
 		return
 	end
 	local amount = math.floor((500 + cpsOf(p) * Eco.GIANT_REWARD_SECONDS) * (if breaker then 2 else 1))
+	missionEvent(player, p, "giant", 1)
 	addCoins(player, p, amount)
 	notify(player, { kind = "giantReward", coins = amount, breaker = breaker })
 end
@@ -852,6 +950,7 @@ local function addSpecies(p: Profile, key: string)
 		;(p :: any).spx = spx
 	end
 	spx[key] = (spx[key] or 0) + 1
+	return spx[key] == 1 -- ¿es nueva?
 end
 
 -- ===== Nacimiento de huevos en la cúpula =====
@@ -863,7 +962,10 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 		(item :: any).sp = Rarities.rollSpecies(rng, r.id)
 	end
 	local info = Rarities.pet(r.id, (item :: any).sp)
-	addSpecies(p, info.key)
+	if addSpecies(p, info.key) then
+		missionEvent(player, p, "discover", 1)
+	end
+	missionEvent(player, p, "hatch", 1)
 	item.egg = nil
 	item.hatchAt = nil
 	item.inc = nil
@@ -972,7 +1074,7 @@ handlers.buyWeapon = function(player, p, msg)
 	p.weapons[w.id] = true
 	p.weapon = w.id
 	notify(player, { kind = "weapon", name = w.name, bought = true })
-	tutorialStep(player, p, 5)
+	tutorialStep(player, p, 7)
 end
 
 handlers.sell = function(player, p, msg)
@@ -981,6 +1083,7 @@ handlers.sell = function(player, p, msg)
 	if not pet or not i or pet.hatching then return end
 	local value = petValue(pet)
 	table.remove(p.pets, i)
+	missionEvent(player, p, "sell", 1)
 	addCoins(player, p, value)
 	notify(player, { kind = "sold", coins = value, count = 1 })
 end
@@ -996,6 +1099,7 @@ handlers.sellStored = function(player, p, _msg)
 		end
 	end
 	if count > 0 then
+		missionEvent(player, p, "sell", count)
 		addCoins(player, p, total)
 		notify(player, { kind = "sold", coins = total, count = count })
 	end
@@ -1023,7 +1127,8 @@ handlers.upgrade = function(player, p, msg)
 	p.coins -= cost
 	p.up[u.id] = level + 1
 	notify(player, { kind = "upgraded", name = u.name, level = level + 1 })
-	tutorialStep(player, p, 4)
+	missionEvent(player, p, "upgrade", 1)
+	tutorialStep(player, p, 5)
 end
 
 handlers.dome = function(player, p, _msg)
@@ -1036,7 +1141,7 @@ handlers.dome = function(player, p, _msg)
 	p.coins -= nextLevel.cost
 	p.dome += 1
 	notify(player, { kind = "dome", level = p.dome, slots = slotsOf(p), meteors = Eco.maxMeteors(p.dome) })
-	tutorialStep(player, p, 6)
+	tutorialStep(player, p, 8)
 end
 
 handlers.buy = function(player, p, msg)
@@ -1075,6 +1180,10 @@ handlers.buy = function(player, p, msg)
 		end
 	end
 	notify(player, { kind = "bought", name = if offer.kind == "egg" then "Huevo " .. rarity.name else rarity.creature, price = offer.price })
+	if offer.kind == "egg" then
+		missionEvent(player, p, "shop", 1)
+	end
+	tutorialStep(player, p, 6)
 	-- el stock cambió para todos
 	for other in profiles do
 		if other ~= player then
@@ -1101,6 +1210,45 @@ handlers.gift = function(player, p, msg)
 end
 
 handlers.noop = function() end
+
+-- el jugador abrió el Índice (paso del entrenamiento)
+handlers.tutIndex = function(player, p, _msg)
+	tutorialStep(player, p, 4)
+end
+
+-- reclamar una misión diaria
+handlers.mission = function(player, p, msg)
+	local mis = ensureMissions(player, p)
+	local i = tonumber(msg.i)
+	local m = i and mis.list[i]
+	if not m or m.claimed or m.have < m.need then return end
+	m.claimed = true
+	payingMission = true
+	addCoins(player, p, m.coins)
+	payingMission = false
+	notify(player, { kind = "misClaim", coins = m.coins, text = m.text, mis = mis })
+	tutorialStep(player, p, 9)
+end
+
+-- cofre del día: al reclamar todas las misiones
+handlers.missionChest = function(player, p, _msg)
+	local mis = ensureMissions(player, p)
+	if mis.chest then return end
+	for _, m in mis.list do
+		if not m.claimed then return end
+	end
+	mis.chest = true
+	payingMission = true
+	addCoins(player, p, mis.chestCoins)
+	payingMission = false
+	p.luckUntil = math.max(p.luckUntil, os.time()) + mis.chestLuck * 60
+	local gotEgg = false
+	if #p.pets < Eco.MAX_ITEMS then
+		table.insert(p.pets, { id = newId(), r = mis.chestEgg, m = rollMutation(), egg = true })
+		gotEgg = true
+	end
+	notify(player, { kind = "misChest", coins = mis.chestCoins, luck = mis.chestLuck, egg = if gotEgg then mis.chestEgg else nil, mis = mis })
+end
 
 local HUB_CF = CFrame.lookAt(Vector3.new(0, 6, 72), Vector3.new(0, 6, 0))
 Service.syncWeapon = syncWeapon
