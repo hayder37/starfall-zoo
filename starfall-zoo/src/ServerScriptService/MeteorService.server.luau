@@ -1506,10 +1506,10 @@ if RunService:IsStudio() then
 	ev.Parent = game:GetService("ServerStorage")
 end
 
--- ===== Lluvia general: meteoritos por todo el mapa, para cualquiera =====
--- Caen siempre (aunque estés en tu corral o en la base) y se apagan solos si nadie los rompe.
+-- ===== Lluvia general: solo dentro de las zonas de impacto libres =====
+-- Nada cae fuera de una zona con líneas de peligro. Se apagan solos si nadie los rompe.
 -- El huevo es de quien más daño le hizo.
-local GLOBAL_MAX = 22
+local GLOBAL_MAX = 14
 task.spawn(function()
 	task.wait(3)
 	while true do
@@ -1522,11 +1522,13 @@ task.spawn(function()
 		end
 		local max = GLOBAL_MAX * (if storm then 1.6 else 1)
 		if count < max and #Players:GetPlayers() > 0 then
-			for _ = 1, 12 do
-				local a = rng:NextNumber(0, math.pi * 2)
-				local d = math.sqrt(rng:NextNumber(0.03, 1)) * 600
-				local pos = Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)
-				if Economy.isWild(pos, 34) and isFree(pos) then
+			local zones = Zoo.freeZones()
+			local hw, hd = Zoo.ZONE_WIDTH / 2 - 24, Zoo.ZONE_DEPTH / 2 - 24
+			for _ = 1, if #zones > 0 then 12 else 0 do
+				local zcf = zones[rng:NextInteger(1, #zones)]
+				local p = zcf:PointToWorldSpace(Vector3.new(rng:NextNumber(-hw, hw), 0, rng:NextNumber(-hd, hd)))
+				local pos = Vector3.new(p.X, 0, p.Z)
+				if isFree(pos, 30) then
 					task.spawn(spawnMeteor, nil, pos, false, nil)
 					break
 				end

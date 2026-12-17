@@ -786,11 +786,20 @@ hatchFx.OnClientEvent:Connect(function(rarityId: string, position: Vector3, owne
 end)
 
 -- ===== Índice estelar =====
+-- Una sección por rareza con TODAS sus especies (silueta si aún no la descubres) y una ficha grande
+-- de la mascota elegida. Los modelos se animan por piezas: cola, orejas, alas, aletas y patas.
+local Eco = require(Shared:WaitForChild("Economy"))
 local gui = Instance.new("ScreenGui")
 gui.Name = "PetGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 5
+
+local BG = Color3.fromRGB(24, 20, 48)
+local BG2 = Color3.fromRGB(38, 32, 72)
+local MUTED = Color3.fromRGB(175, 168, 215)
+local GOLD = Color3.fromRGB(255, 200, 80)
+local ACCENT = Color3.fromRGB(70, 150, 255)
 
 local function corner(parent: Instance, radius: number)
 	local c = Instance.new("UICorner")
@@ -809,6 +818,22 @@ local function label(parent: Instance, text: string, size: number, color: Color3
 	return l
 end
 
+local function outline(t: TextLabel, color: Color3, th: number)
+	local s = Instance.new("UIStroke")
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	s.Color = color
+	s.Thickness = th
+	s.Parent = t
+end
+
+local function gradient(parent: Instance, a: Color3, b: Color3, rot: number)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(a, b)
+	g.Rotation = rot
+	g.Parent = parent
+	return g
+end
+
 local indexButton = Instance.new("TextButton")
 indexButton.AnchorPoint = Vector2.new(0, 0.5)
 indexButton.Position = UDim2.new(0, 20, 0.5, 54)
@@ -825,255 +850,526 @@ local panel = Instance.new("Frame")
 panel.Name = "IndexPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.5)
-panel.Size = UDim2.fromOffset(720, 600)
-panel.BackgroundColor3 = PANEL
+panel.Size = UDim2.fromOffset(900, 600)
+panel.BackgroundColor3 = BG
 panel.Visible = false
-corner(panel, 18)
+corner(panel, 22)
 local panelStroke = Instance.new("UIStroke")
-panelStroke.Color = Color3.fromRGB(80, 70, 140)
-panelStroke.Thickness = 2
+panelStroke.Color = ACCENT
+panelStroke.Thickness = 3
 panelStroke.Parent = panel
+gradient(panel, Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 140, 190), 90)
 panel.Parent = gui
 
-local titleLabel = label(panel, "Índice estelar", 26, TEXT, Enum.Font.GothamBlack)
-titleLabel.Position = UDim2.fromOffset(24, 14)
-titleLabel.Size = UDim2.fromOffset(300, 36)
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+-- estrellitas del fondo
+for k = 1, 26 do
+	local st = Instance.new("Frame")
+	local sz = 2 + (k % 3)
+	st.AnchorPoint = Vector2.new(0.5, 0.5)
+	st.Position = UDim2.fromScale(((k * 53) % 100) / 100, 0.15 + ((k * 37) % 85) / 100)
+	st.Size = UDim2.fromOffset(sz, sz)
+	st.BackgroundColor3 = Color3.new(1, 1, 1)
+	st.BackgroundTransparency = 0.55 + (k % 3) * 0.12
+	st.BorderSizePixel = 0
+	corner(st, 3)
+	st.Parent = panel
+end
 
-local progressLabel = label(panel, "0/9 descubiertas", 16, Color3.fromRGB(180, 175, 220))
-progressLabel.Position = UDim2.fromOffset(24, 46)
-progressLabel.Size = UDim2.fromOffset(300, 22)
-progressLabel.TextXAlignment = Enum.TextXAlignment.Left
+local header = Instance.new("Frame")
+header.Position = UDim2.fromOffset(8, 8)
+header.Size = UDim2.new(1, -16, 0, 70)
+header.BackgroundColor3 = ACCENT
+corner(header, 16)
+gradient(header, Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 170), 90)
+header.Parent = panel
+local shine = Instance.new("Frame")
+shine.Position = UDim2.fromOffset(14, 5)
+shine.Size = UDim2.new(1, -28, 0, 3)
+shine.BackgroundColor3 = Color3.new(1, 1, 1)
+shine.BackgroundTransparency = 0.5
+shine.BorderSizePixel = 0
+corner(shine, 2)
+shine.Parent = header
+
+local titleLabel = label(header, "Índice estelar", 30, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+titleLabel.Position = UDim2.fromOffset(20, 6)
+titleLabel.Size = UDim2.fromOffset(360, 36)
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+outline(titleLabel, Color3.fromRGB(20, 45, 100), 2.5)
+local subLabel = label(header, "Descubre todas las criaturas del espacio", 14, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+subLabel.Position = UDim2.fromOffset(22, 42)
+subLabel.Size = UDim2.fromOffset(360, 18)
+subLabel.TextXAlignment = Enum.TextXAlignment.Left
+subLabel.TextTransparency = 0.1
+
+-- barra de progreso del Índice
+local bar = Instance.new("Frame")
+bar.AnchorPoint = Vector2.new(1, 0.5)
+bar.Position = UDim2.new(1, -78, 0.5, 0)
+bar.Size = UDim2.fromOffset(280, 30)
+bar.BackgroundColor3 = Color3.fromRGB(20, 25, 60)
+corner(bar, 15)
+local barStroke = Instance.new("UIStroke")
+barStroke.Color = Color3.new(1, 1, 1)
+barStroke.Transparency = 0.4
+barStroke.Thickness = 2
+barStroke.Parent = bar
+bar.Parent = header
+local fill = Instance.new("Frame")
+fill.Size = UDim2.fromScale(0, 1)
+fill.BackgroundColor3 = GOLD
+corner(fill, 15)
+gradient(fill, Color3.fromRGB(255, 235, 130), Color3.fromRGB(255, 160, 40), 90)
+fill.Parent = bar
+local progressLabel = label(bar, "0 / 0 especies", 16, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+progressLabel.Size = UDim2.fromScale(1, 1)
+progressLabel.ZIndex = 2
+outline(progressLabel, Color3.fromRGB(60, 40, 10), 2)
 
 local closeButton = Instance.new("TextButton")
-closeButton.AnchorPoint = Vector2.new(1, 0)
-closeButton.Position = UDim2.new(1, -16, 0, 16)
-closeButton.Size = UDim2.fromOffset(40, 40)
-closeButton.BackgroundColor3 = DARK
+closeButton.AnchorPoint = Vector2.new(1, 0.5)
+closeButton.Position = UDim2.new(1, -16, 0.5, 0)
+closeButton.Size = UDim2.fromOffset(44, 44)
+closeButton.BackgroundColor3 = Color3.fromRGB(235, 70, 95)
 closeButton.Text = "X"
-closeButton.TextColor3 = TEXT
-closeButton.Font = Enum.Font.GothamBlack
-closeButton.TextSize = 18
-corner(closeButton, 10)
-closeButton.Parent = panel
+closeButton.TextColor3 = Color3.new(1, 1, 1)
+closeButton.Font = Enum.Font.FredokaOne
+closeButton.TextSize = 22
+corner(closeButton, 22)
+local cs = Instance.new("UIStroke")
+cs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+cs.Color = Color3.new(1, 1, 1)
+cs.Thickness = 2
+cs.Transparency = 0.3
+cs.Parent = closeButton
+closeButton.Parent = header
 
-local grid = Instance.new("Frame")
-grid.Position = UDim2.fromOffset(24, 80)
-grid.Size = UDim2.new(1, -48, 0, 420)
-grid.BackgroundTransparency = 1
-local layout = Instance.new("UIGridLayout")
-layout.CellSize = UDim2.fromOffset(212, 132)
-layout.CellPadding = UDim2.fromOffset(12, 12)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = grid
-grid.Parent = panel
+-- lista por rareza (izquierda)
+local list = Instance.new("ScrollingFrame")
+list.Position = UDim2.fromOffset(20, 92)
+list.Size = UDim2.new(1, -340, 1, -108)
+list.BackgroundTransparency = 1
+list.BorderSizePixel = 0
+list.ScrollBarThickness = 6
+list.ScrollBarImageColor3 = ACCENT
+list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+list.CanvasSize = UDim2.new()
+list.Parent = panel
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 12)
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Parent = list
+local listPad = Instance.new("UIPadding")
+listPad.PaddingRight = UDim.new(0, 12)
+listPad.PaddingBottom = UDim.new(0, 8)
+listPad.Parent = list
 
-local infoBar = Instance.new("Frame")
-infoBar.Position = UDim2.new(0, 24, 1, -92)
-infoBar.Size = UDim2.new(1, -48, 0, 72)
-infoBar.BackgroundColor3 = DARK
-corner(infoBar, 12)
-infoBar.Parent = panel
-local infoTitle = label(infoBar, "Toca una mascota para ver su ficha", 18, TEXT, Enum.Font.GothamBlack)
-infoTitle.Position = UDim2.fromOffset(16, 8)
-infoTitle.Size = UDim2.new(1, -32, 0, 24)
-infoTitle.TextXAlignment = Enum.TextXAlignment.Left
-local infoDesc = label(infoBar, "", 15, Color3.fromRGB(190, 185, 225), Enum.Font.Gotham)
-infoDesc.Position = UDim2.fromOffset(16, 34)
-infoDesc.Size = UDim2.new(1, -32, 0, 32)
-infoDesc.TextXAlignment = Enum.TextXAlignment.Left
-infoDesc.TextWrapped = true
+-- ficha (derecha)
+local detail = Instance.new("Frame")
+detail.AnchorPoint = Vector2.new(1, 0)
+detail.Position = UDim2.new(1, -20, 0, 92)
+detail.Size = UDim2.new(0, 300, 1, -108)
+detail.BackgroundColor3 = BG2
+corner(detail, 18)
+local detailStroke = Instance.new("UIStroke")
+detailStroke.Color = ACCENT
+detailStroke.Thickness = 2.5
+detailStroke.Parent = detail
+detail.Parent = panel
 
--- Animación propia de cada mascota en el Índice: devuelve desplazamiento y giro
-type Anim = (t: number, h: number) -> (Vector3, CFrame)
-local anims: { [string]: Anim } = {
-	-- Lunito: salta de cráter en cráter
-	Common = function(t, h)
-		return Vector3.new(0, math.abs(math.sin(t * 4)) * h * 0.18, 0), CFrame.Angles(0, math.sin(t * 1.2) * 0.4, 0)
-	end,
-	-- Crateruga: camina lenta, balanceándose
-	Uncommon = function(t, h)
-		return Vector3.new(math.sin(t * 0.7) * h * 0.08, 0, 0), CFrame.Angles(0, math.sin(t * 0.7) * 0.7, math.sin(t * 1.4) * 0.06)
-	end,
-	-- Zorrocometa: gira veloz persiguiendo su cola
-	Rare = function(t, h)
-		return Vector3.new(0, math.abs(math.sin(t * 3)) * h * 0.08, 0), CFrame.Angles(0, t * 2.4, 0)
-	end,
-	-- Nebulobo: levanta la cabeza para aullar
-	Epic = function(t, h)
-		local k = math.max(0, math.sin(t * 1.3))
-		return Vector3.new(0, k * h * 0.05, 0), CFrame.Angles(k * 0.45, math.sin(t * 0.5) * 0.3, 0)
-	end,
-	-- Solarex: pose real, gira despacio con orgullo
-	Legendary = function(t, h)
-		return Vector3.new(0, math.sin(t * 1.5) * h * 0.05, 0), CFrame.Angles(0, math.sin(t * 0.5) * 0.9, 0)
-	end,
-	-- Auroragón: firme en el suelo, respira hondo y pisa fuerte de vez en cuando
-	Mythic = function(t, h)
-		local stomp = math.max(0, math.sin(t * 1.6)) ^ 6
-		return Vector3.new(0, stomp * h * 0.06, 0),
-			CFrame.Angles(math.sin(t * 2) * 0.04 - stomp * 0.06, math.sin(t * 0.45) * 0.7, stomp * 0.08)
-	end,
-	-- Ballenastral: nada ondulando
-	Celestial = function(t, h)
-		return Vector3.new(0, math.sin(t * 1.1) * h * 0.12, 0), CFrame.Angles(math.cos(t * 1.1) * 0.22, t * 0.4, 0)
-	end,
-	-- Galaxifénix: planea girando con alas inclinadas
-	Cosmic = function(t, h)
-		return Vector3.new(0, math.sin(t * 1.6) * h * 0.08, 0), CFrame.Angles(math.sin(t * 1.6) * 0.06, math.sin(t * 0.5) * 0.6, math.sin(t * 0.8) * 0.08)
-end,
-	-- Singularis: flota como en gravedad cero, dando vueltecitas juguetonas
-	Singular = function(t, h)
-		return Vector3.new(0, math.sin(t * 2.1) * h * 0.06, 0),
-			CFrame.Angles(math.sin(t * 2.1 - 0.8) * 0.06, math.sin(t * 0.6) * 0.7, math.sin(t * 1.1) * 0.08)
-	end,
-}
+local stage = Instance.new("ViewportFrame")
+stage.Position = UDim2.fromOffset(10, 10)
+stage.Size = UDim2.new(1, -20, 0, 210)
+stage.BackgroundColor3 = Color3.fromRGB(14, 12, 34)
+stage.Ambient = Color3.fromRGB(170, 170, 195)
+stage.LightColor = Color3.fromRGB(255, 250, 240)
+stage.LightDirection = Vector3.new(-0.5, -1, -0.8)
+corner(stage, 14)
+local stageGrad = gradient(stage, Color3.new(1, 1, 1), Color3.fromRGB(60, 50, 110), 90)
+stage.Parent = detail
+local stageCam = Instance.new("Camera")
+stageCam.FieldOfView = 32
+stageCam.Parent = stage
+stage.CurrentCamera = stageCam
+-- pedestal dibujado bajo la mascota
+local pedestal = Instance.new("Frame")
+pedestal.AnchorPoint = Vector2.new(0.5, 0.5)
+pedestal.Position = UDim2.new(0.5, 0, 1, -26)
+pedestal.Size = UDim2.fromOffset(150, 22)
+pedestal.BackgroundColor3 = Color3.new(1, 1, 1)
+pedestal.BackgroundTransparency = 0.82
+pedestal.ZIndex = 0
+corner(pedestal, 11)
+pedestal.Parent = stage
 
+local dName = label(detail, "", 26, TEXT, Enum.Font.FredokaOne)
+dName.Position = UDim2.fromOffset(16, 226)
+dName.Size = UDim2.new(1, -32, 0, 30)
+dName.TextXAlignment = Enum.TextXAlignment.Left
+outline(dName, Color3.fromRGB(15, 12, 30), 2)
+local dPill = Instance.new("TextLabel")
+dPill.Position = UDim2.fromOffset(16, 260)
+dPill.Size = UDim2.fromOffset(110, 22)
+dPill.Font = Enum.Font.FredokaOne
+dPill.TextSize = 14
+dPill.TextColor3 = Color3.fromRGB(20, 15, 40)
+corner(dPill, 11)
+dPill.Parent = detail
+local dSpecies = label(detail, "", 14, MUTED, Enum.Font.GothamBold)
+dSpecies.Position = UDim2.fromOffset(134, 260)
+dSpecies.Size = UDim2.new(1, -150, 0, 22)
+dSpecies.TextXAlignment = Enum.TextXAlignment.Left
+dSpecies.TextTruncate = Enum.TextTruncate.AtEnd
+local dDesc = label(detail, "", 14, TEXT, Enum.Font.Gotham)
+dDesc.Position = UDim2.fromOffset(16, 290)
+dDesc.Size = UDim2.new(1, -32, 0, 58)
+dDesc.TextXAlignment = Enum.TextXAlignment.Left
+dDesc.TextYAlignment = Enum.TextYAlignment.Top
+dDesc.TextWrapped = true
+
+local statRows: { TextLabel } = {}
+for i, title in { "Produce", "Probabilidad", "Tienes" } do
+	local row = Instance.new("Frame")
+	row.Position = UDim2.new(0, 12, 0, 350 + (i - 1) * 36)
+	row.Size = UDim2.new(1, -24, 0, 30)
+	row.BackgroundColor3 = Color3.fromRGB(26, 22, 54)
+	corner(row, 10)
+	row.Parent = detail
+	local t = label(row, title, 14, MUTED, Enum.Font.GothamBold)
+	t.Position = UDim2.fromOffset(12, 0)
+	t.Size = UDim2.new(0.5, 0, 1, 0)
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	local v = label(row, "", 16, TEXT, Enum.Font.FredokaOne)
+	v.AnchorPoint = Vector2.new(1, 0)
+	v.Position = UDim2.new(1, -12, 0, 0)
+	v.Size = UDim2.new(0.6, 0, 1, 0)
+	v.TextXAlignment = Enum.TextXAlignment.Right
+	table.insert(statRows, v)
+end
+
+-- ===== Animación por piezas (Rest/Joint del esqueleto) =====
+type Posed = { model: Model, parts: { { p: BasePart, rest: CFrame, joint: Vector3, bone: string } }, h: number, flyer: boolean, seed: number }
+
+local function prepare(key: string, height: number, parent: Instance): Posed?
+	local tpl = rigsFolder and rigsFolder:FindFirstChild(key) :: Model?
+	if not tpl then
+		return nil
+	end
+	local m = tpl:Clone()
+	local s = height / ((tpl:GetAttribute("Height") :: number?) or 3)
+	local parts = {}
+	local flyer = false
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Anchored = true
+			p.Size *= s
+			local rest = p:GetAttribute("Rest")
+			local joint = p:GetAttribute("Joint")
+			if typeof(rest) == "CFrame" then
+				table.insert(parts, {
+					p = p,
+					rest = CFrame.new(rest.Position * s) * rest.Rotation,
+					joint = if typeof(joint) == "Vector3" then joint * s else rest.Position * s,
+					bone = p.Name,
+				})
+				if p.Name == "WingL" or p.Name == "FinL" then
+					flyer = true
+				end
+			end
+		end
+	end
+	m.Parent = parent
+	return { model = m, parts = parts, h = height, flyer = flyer, seed = math.random() * 10 }
+end
+
+local function boneRot(bone: string, t: number, flyer: boolean): CFrame
+	if bone == "Tail" then
+		return CFrame.Angles(math.sin(t * 2.2) * 0.12, math.sin(t * 3.1) * 0.4, 0)
+	elseif bone == "Head" then
+		return CFrame.Angles(math.sin(t * 1.7) * 0.09, math.sin(t * 0.8) * 0.22, math.sin(t * 1.3) * 0.05)
+	elseif bone == "EarL" or bone == "EarR" then
+		local s = if bone == "EarL" then 1 else -1
+		return CFrame.Angles(0, 0, s * (0.05 + math.max(0, math.sin(t * 2.6)) ^ 4 * 0.35))
+	elseif bone == "WingL" or bone == "WingR" then
+		local s = if bone == "WingL" then 1 else -1
+		return CFrame.Angles(0, 0, s * math.sin(t * 5) * 0.55)
+	elseif bone == "FinL" or bone == "FinR" then
+		local s = if bone == "FinL" then 1 else -1
+		return CFrame.Angles(0, 0, s * math.sin(t * 2.4) * 0.4)
+	elseif bone == "LegFL" or bone == "LegBR" or bone == "LegL" or bone == "LegF" or bone == "LegsF" then
+		return CFrame.Angles(if flyer then 0.35 else math.sin(t * 4) * 0.35, 0, 0)
+	elseif bone == "LegFR" or bone == "LegBL" or bone == "LegR" or bone == "LegB" or bone == "LegsB" or bone == "Legs" then
+		return CFrame.Angles(if flyer then 0.35 else -math.sin(t * 4) * 0.35, 0, 0)
+	end
+	return CFrame.identity
+end
+
+local function pose(P: Posed, t: number, yaw: number)
+	local tt = t + P.seed
+	local lift = if P.flyer then P.h * (0.18 + math.sin(tt * 1.6) * 0.07) else math.abs(math.sin(tt * 4)) * P.h * 0.035
+	local base = CFrame.new(0, lift, 0) * CFrame.Angles(0, yaw, 0)
+	if P.flyer then
+		base *= CFrame.Angles(math.sin(tt * 1.6) * 0.06, 0, math.sin(tt * 0.9) * 0.08)
+	end
+	for _, e in P.parts do
+		if e.bone == "Body" then
+			local breathe = CFrame.Angles(math.sin(tt * 2) * 0.03, 0, 0)
+			e.p.CFrame = base * CFrame.new(e.joint) * breathe * CFrame.new(-e.joint) * e.rest
+		else
+			local body = CFrame.Angles(math.sin(tt * 2) * 0.03, 0, 0)
+			e.p.CFrame = base * body * CFrame.new(e.joint) * boneRot(e.bone, tt, P.flyer) * CFrame.new(-e.joint) * e.rest
+		end
+	end
+end
+
+local function aim(cam: Camera, P: Posed, dist: number)
+	local _, size = P.model:GetBoundingBox()
+	local span = math.max(size.X, size.Y, size.Z)
+	local cy = P.h * (if P.flyer then 0.7 else 0.5)
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, cy + span * 0.25, span * dist), Vector3.new(0, cy, 0))
+end
+
+-- ===== Tarjetas =====
 type Card = {
 	rarity: Rarities.Rarity,
+	info: any,
+	button: TextButton,
 	vf: ViewportFrame,
-	pet: MeshPart?,
-	model: Model?,
-	baseSize: Vector3,
-	height: number,
+	posed: Posed?,
 	name: TextLabel,
 	count: TextLabel,
+	lock: TextLabel,
 	stroke: UIStroke,
 	discovered: boolean,
+	n: number,
 }
 local cards: { Card } = {}
+local sections: { { rarity: Rarities.Rarity, counter: TextLabel, cards: { Card } } } = {}
+local selected: Card? = nil
+local stagePosed: Posed? = nil
+
+local totalWeight = 0
+for _, r in Rarities.list do
+	totalWeight += r.weight
+end
+local function oddsText(r: Rarities.Rarity): string
+	local n = totalWeight / r.weight
+	if n < 1000 then
+		return string.format("1 en %d", math.floor(n + 0.5))
+	elseif n < 1e6 then
+		return string.format("1 en %.1fK", n / 1000)
+	end
+	return string.format("1 en %.1fM", n / 1e6)
+end
+local function short(n: number): string
+	if n >= 1e6 then
+		return string.format("%.1fM", n / 1e6)
+	elseif n >= 1e3 then
+		return string.format("%.1fK", n / 1e3)
+	end
+	return tostring(n)
+end
+
+local function selectCard(c: Card)
+	selected = c
+	for _, o in cards do
+		o.stroke.Thickness = if o == c then 4 else 2
+		o.stroke.Color = if o == c then Color3.new(1, 1, 1) else o.rarity.color
+	end
+	local r = c.rarity
+	if stagePosed then
+		stagePosed.model:Destroy()
+		stagePosed = nil
+	end
+	stagePosed = prepare(c.info.key, 3, stage)
+	if stagePosed then
+		aim(stageCam, stagePosed, 2.2)
+	end
+	stage.ImageColor3 = if c.discovered then WHITE else Color3.fromRGB(10, 8, 25)
+	stage.BackgroundColor3 = r.color:Lerp(Color3.fromRGB(14, 12, 34), 0.78)
+	detailStroke.Color = r.color
+	dPill.Text = r.name
+	dPill.BackgroundColor3 = r.color
+	dName.Text = if c.discovered then c.info.creature else "???"
+	dName.TextColor3 = if c.discovered then r.color:Lerp(WHITE, 0.35) else MUTED
+	dSpecies.Text = if c.discovered then c.info.species else "Especie desconocida"
+	dDesc.Text = if c.discovered then c.info.desc else ("Todavía no la descubres. Rompe meteoritos de rareza " .. r.name .. " y haz nacer sus huevos para encontrarla.")
+	statRows[1].Text = "★ " .. short(Eco.CPS[r.tier] or 0) .. "/s"
+	statRows[2].Text = oddsText(r)
+	statRows[3].Text = if c.n > 0 then "x" .. c.n else "—"
+end
 
 for i, r in Rarities.list do
-	local card = Instance.new("TextButton")
-	card.Text = ""
-	card.AutoButtonColor = false
-	card.BackgroundColor3 = DARK
-	card.LayoutOrder = i
-	corner(card, 12)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = r.color
-	stroke.Thickness = 2
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = card
+	local section = Instance.new("Frame")
+	section.LayoutOrder = i
+	section.Size = UDim2.new(1, 0, 0, 34 + 168)
+	section.BackgroundTransparency = 1
+	section.Parent = list
 
-	local vf = Instance.new("ViewportFrame")
-	vf.Size = UDim2.new(1, 0, 1, -28)
-	vf.BackgroundTransparency = 1
-	vf.Ambient = Color3.fromRGB(170, 170, 190)
-	vf.LightColor = Color3.fromRGB(255, 250, 240)
-	vf.LightDirection = Vector3.new(-0.5, -1, -0.8)
-	vf.Parent = card
-	local cam = Instance.new("Camera")
-	cam.FieldOfView = 35
-	cam.Parent = vf
-	vf.CurrentCamera = cam
+	local head = Instance.new("Frame")
+	head.Size = UDim2.new(1, 0, 0, 30)
+	head.BackgroundColor3 = r.color
+	head.BackgroundTransparency = 0.15
+	corner(head, 10)
+	gradient(head, Color3.new(1, 1, 1), Color3.fromRGB(110, 100, 150), 0)
+	head.Parent = section
+	local hn = label(head, r.name, 18, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	hn.Position = UDim2.fromOffset(12, 0)
+	hn.Size = UDim2.new(0.5, 0, 1, 0)
+	hn.TextXAlignment = Enum.TextXAlignment.Left
+	outline(hn, r.color:Lerp(Color3.new(0, 0, 0), 0.7), 2)
+	local counter = label(head, "", 15, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	counter.AnchorPoint = Vector2.new(1, 0)
+	counter.Position = UDim2.new(1, -12, 0, 0)
+	counter.Size = UDim2.new(0.5, 0, 1, 0)
+	counter.TextXAlignment = Enum.TextXAlignment.Right
+	outline(counter, r.color:Lerp(Color3.new(0, 0, 0), 0.7), 2)
 
-	local template = petsFolder:FindFirstChild(r.id) :: MeshPart?
-	local pet: MeshPart? = nil
-	local model: Model? = nil
-	local baseSize = Vector3.one
-	local h = 3
-	local rigTemplate = rigsFolder and rigsFolder:FindFirstChild(r.id) :: Model?
-	if rigTemplate then
-		local m = rigTemplate:Clone()
-		m:ScaleTo(3 / ((rigTemplate:GetAttribute("Height") :: number?) or 3))
-		m.Parent = vf
-		model = m
-		local _, ext = m:GetBoundingBox()
-		cam.CFrame = CFrame.lookAt(Vector3.new(0, 0.4, math.max(ext.X, ext.Y, ext.Z) * 1.9), Vector3.new(0, 0, 0))
-	elseif template then
-		local p = template:Clone()
-		baseSize = template.Size * (3 / template.Size.Y)
-		p.Size = baseSize
-		p.CFrame = CFrame.Angles(0, math.pi, 0)
-		p.Parent = vf
-		pet = p
-		h = 3
-		local span = math.max(baseSize.X, baseSize.Y, baseSize.Z)
-		cam.CFrame = CFrame.lookAt(Vector3.new(0, h * 0.12, span * 1.95), Vector3.new(0, 0, 0))
-	end
+	local row = Instance.new("Frame")
+	row.Position = UDim2.fromOffset(0, 38)
+	row.Size = UDim2.new(1, 0, 0, 160)
+	row.BackgroundTransparency = 1
+	row.Parent = section
+	local rl = Instance.new("UIListLayout")
+	rl.FillDirection = Enum.FillDirection.Horizontal
+	rl.Padding = UDim.new(0, 12)
+	rl.Parent = row
 
-	local rarityTag = label(card, r.name, 12, r.color, Enum.Font.GothamBold)
-	rarityTag.Position = UDim2.fromOffset(10, 6)
-	rarityTag.Size = UDim2.fromOffset(120, 16)
-	rarityTag.TextXAlignment = Enum.TextXAlignment.Left
+	local sec = { rarity = r, counter = counter, cards = {} }
+	for j, info in Rarities.speciesList(r.id) do
+		local b = Instance.new("TextButton")
+		b.Text = ""
+		b.AutoButtonColor = false
+		b.LayoutOrder = j
+		b.Size = UDim2.new(0.5, -6, 0, 160)
+		b.BackgroundColor3 = r.color:Lerp(BG, 0.72)
+		corner(b, 14)
+		gradient(b, Color3.new(1, 1, 1), Color3.fromRGB(120, 110, 160), 90)
+		local st = Instance.new("UIStroke")
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Color = r.color
+		st.Thickness = 2
+		st.Parent = b
+		b.Parent = row
 
-	local count = label(card, "", 13, TEXT, Enum.Font.GothamBold)
-	count.AnchorPoint = Vector2.new(1, 0)
-	count.Position = UDim2.new(1, -10, 0, 6)
-	count.Size = UDim2.fromOffset(60, 16)
-	count.TextXAlignment = Enum.TextXAlignment.Right
-
-	local name = label(card, "???", 16, TEXT, Enum.Font.GothamBlack)
-	name.AnchorPoint = Vector2.new(0, 1)
-	name.Position = UDim2.new(0, 0, 1, -6)
-	name.Size = UDim2.new(1, 0, 0, 22)
-
-	card.Parent = grid
-	local entry: Card = {
-		rarity = r,
-		vf = vf,
-		pet = pet,
-		model = model,
-		baseSize = baseSize,
-		height = h,
-		name = name,
-		count = count,
-		stroke = stroke,
-		discovered = false,
-	}
-	table.insert(cards, entry)
-
-	card.Activated:Connect(function()
-		if entry.discovered then
-			infoTitle.Text = string.format("%s · %s · %s", r.creature, r.species, r.name)
-			infoTitle.TextColor3 = r.color
-			infoDesc.Text = r.desc
-		else
-			infoTitle.Text = "??? · " .. r.name
-			infoTitle.TextColor3 = r.color
-			infoDesc.Text = "Todavía no la descubres. Rompe meteoritos de rareza " .. r.name .. " para encontrarla."
+		local vf = Instance.new("ViewportFrame")
+		vf.Position = UDim2.fromOffset(4, 4)
+		vf.Size = UDim2.new(1, -8, 1, -38)
+		vf.BackgroundTransparency = 1
+		vf.Ambient = Color3.fromRGB(170, 170, 195)
+		vf.LightColor = Color3.fromRGB(255, 250, 240)
+		vf.LightDirection = Vector3.new(-0.5, -1, -0.8)
+		vf.Parent = b
+		local cam = Instance.new("Camera")
+		cam.FieldOfView = 34
+		cam.Parent = vf
+		vf.CurrentCamera = cam
+		local posed = prepare(info.key, 3, vf)
+		if posed then
+			aim(cam, posed, 1.7)
 		end
-	end)
+
+		local nm = label(b, "???", 17, TEXT, Enum.Font.FredokaOne)
+		nm.AnchorPoint = Vector2.new(0, 1)
+		nm.Position = UDim2.new(0, 0, 1, -8)
+		nm.Size = UDim2.new(1, 0, 0, 22)
+		outline(nm, Color3.fromRGB(15, 12, 30), 1.6)
+		local cnt = label(b, "", 14, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		cnt.AnchorPoint = Vector2.new(1, 0)
+		cnt.Position = UDim2.new(1, -10, 0, 6)
+		cnt.Size = UDim2.fromOffset(50, 18)
+		cnt.TextXAlignment = Enum.TextXAlignment.Right
+		outline(cnt, Color3.fromRGB(15, 12, 30), 1.6)
+		local lock = label(b, "🔒", 26, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		lock.AnchorPoint = Vector2.new(0.5, 0.5)
+		lock.Position = UDim2.fromScale(0.5, 0.42)
+		lock.Size = UDim2.fromOffset(40, 40)
+		lock.ZIndex = 2
+
+		local scale = Instance.new("UIScale")
+		scale.Parent = b
+		local card: Card = {
+			rarity = r, info = info, button = b, vf = vf, posed = posed, name = nm, count = cnt,
+			lock = lock, stroke = st, discovered = false, n = 0,
+		}
+		table.insert(cards, card)
+		table.insert(sec.cards, card)
+		b.MouseEnter:Connect(function()
+			TweenService:Create(scale, TweenInfo.new(0.12), { Scale = 1.04 }):Play()
+		end)
+		b.MouseLeave:Connect(function()
+			TweenService:Create(scale, TweenInfo.new(0.12), { Scale = 1 }):Play()
+		end)
+		b.Activated:Connect(function()
+			scale.Scale = 0.94
+			TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+			selectCard(card)
+		end)
+	end
+	table.insert(sections, sec)
 end
 
 local indexFolder = player:WaitForChild("Index", 30)
+local speciesFolder = player:WaitForChild("SpeciesIndex", 30)
 
 local function refresh()
 	local found = 0
-	for _, c in cards do
-		local v = indexFolder and indexFolder:FindFirstChild(c.rarity.id) :: IntValue?
-		local n = if v then v.Value else 0
-		c.discovered = n > 0
-		if c.discovered then
-			found += 1
+	for _, sec in sections do
+		local got = 0
+		for _, c in sec.cards do
+			local v = speciesFolder and speciesFolder:FindFirstChild(c.info.key) :: IntValue?
+			c.n = if v then v.Value else 0
+			c.discovered = c.n > 0
+			if c.discovered then
+				got += 1
+				found += 1
+			end
+			c.vf.ImageColor3 = if c.discovered then WHITE else Color3.new(0, 0, 0)
+			c.vf.ImageTransparency = if c.discovered then 0 else 0.2
+			c.lock.Visible = not c.discovered
+			c.name.Text = if c.discovered then c.info.creature else "???"
+			c.name.TextColor3 = if c.discovered then c.rarity.color:Lerp(WHITE, 0.45) else MUTED
+			c.count.Text = if c.n > 0 then "x" .. c.n else ""
+			c.button.BackgroundColor3 = if c.discovered then c.rarity.color:Lerp(BG, 0.62) else BG2:Lerp(BG, 0.4)
 		end
-		c.vf.ImageColor3 = if c.discovered then WHITE else Color3.new(0, 0, 0)
-		if c.model and c.rarity.id == "Legendary" and c.discovered then
-			c.vf.LightColor = Color3.fromRGB(255, 235, 200)
-		end
-		c.vf.ImageTransparency = if c.discovered then 0 else 0.15
-		c.name.Text = if c.discovered then c.rarity.creature else "???"
-		c.name.TextColor3 = if c.discovered then c.rarity.color:Lerp(WHITE, 0.3) else Color3.fromRGB(120, 115, 160)
-		c.count.Text = if n > 0 then "x" .. n else ""
-		c.stroke.Transparency = if c.discovered then 0 else 0.6
+		sec.counter.Text = string.format("%d/%d", got, #sec.cards)
 	end
-	progressLabel.Text = string.format("%d/%d descubiertas", found, #cards)
+	progressLabel.Text = string.format("%d / %d especies", found, #cards)
+	TweenService:Create(fill, TweenInfo.new(0.4), { Size = UDim2.fromScale(math.max(0.06, found / math.max(1, #cards)), 1) }):Play()
+	if selected then
+		selectCard(selected)
+	elseif cards[1] then
+		selectCard(cards[1])
+	end
 end
 
-if indexFolder then
-	for _, v in indexFolder:GetChildren() do
-		if v:IsA("IntValue") then
-			v.Changed:Connect(refresh)
+for _, folder in { indexFolder, speciesFolder } do
+	if folder then
+		for _, v in folder:GetChildren() do
+			if v:IsA("IntValue") then
+				v.Changed:Connect(function()
+					if panel.Visible then
+						refresh()
+					end
+				end)
+			end
 		end
 	end
 end
 refresh()
 
+-- se actualiza cada vez que se abre, venga de donde venga (botón, tecla o menú)
+panel:GetPropertyChangedSignal("Visible"):Connect(function()
+	if panel.Visible then
+		refresh()
+	end
+end)
+
 indexButton.Activated:Connect(function()
 	panel.Visible = not panel.Visible
 	if panel.Visible then
-		refresh()
+		panel.Size = UDim2.fromOffset(860, 570)
+		TweenService:Create(panel, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(900, 600) }):Play()
 	end
 end)
 closeButton.Activated:Connect(function()
@@ -1085,24 +1381,18 @@ RunService.RenderStepped:Connect(function()
 		return
 	end
 	local t = os.clock()
-	for i, c in cards do
-		if c.model then
-			local offset, rot = anims[c.rarity.id](t + i * 0.37, c.height)
-			c.model:PivotTo(CFrame.new(offset) * CFrame.Angles(0, math.pi + 0.6, 0) * rot)
-		end
-		local pet = c.pet
-		if pet then
-			local anim = anims[c.rarity.id]
-			local offset, rot = anim(t + i * 0.37, c.height)
-			pet.CFrame = CFrame.new(offset) * CFrame.Angles(0, math.pi, 0) * rot
-			if c.rarity.id == "Singular" and c.discovered then
-				pet.Size = c.baseSize * (1 + 0.04 * math.sin(t * 7))
-				c.vf.Ambient = Color3.fromHSV((t * 0.15) % 1, 0.3, 0.8)
-			elseif c.rarity.id == "Legendary" and c.discovered then
-				c.vf.LightColor = Color3.fromRGB(255, 240, 200):Lerp(Color3.fromRGB(255, 190, 60), 0.5 + 0.5 * math.sin(t * 2))
-			end
+	-- solo se animan las tarjetas que están a la vista en la lista
+	local top, bottom = list.AbsolutePosition.Y - 170, list.AbsolutePosition.Y + list.AbsoluteSize.Y + 10
+	for _, c in cards do
+		local y = c.button.AbsolutePosition.Y
+		if c.posed and y > top and y < bottom then
+			pose(c.posed, t, math.pi + 0.55 + math.sin(t * 0.7 + c.posed.seed) * 0.35)
 		end
 	end
+	if stagePosed then
+		pose(stagePosed, t, math.pi + t * 0.6)
+	end
+	stageGrad.Rotation = 90 + math.sin(t * 0.5) * 10
 end)
 
 -- ===== Inventario =====

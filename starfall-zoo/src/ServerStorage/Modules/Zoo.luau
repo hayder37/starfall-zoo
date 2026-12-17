@@ -212,71 +212,150 @@ function Zoo.buildDome(parent: Instance, c: Vector3, R: number, gaps: { number }
 		local r = rr or R
 		return c + Vector3.new(math.cos(a) * math.cos(phi) * r, math.sin(phi) * r, math.sin(a) * math.cos(phi) * r)
 	end
-	-- nada de la estructura cruza las puertas: se saltan los tramos bajos frente a cada entrada
-	local doorH = math.min(14, R * 0.5) + 2
-	local doorHalf = 8.5 / R
-	local ribs = 12 + (if L >= 3 then 4 else 0)
-	for k = 0, ribs - 1 do
-		local a = k / ribs * math.pi * 2
-		local atDoor = nearGate(a, gaps or {}, doorHalf)
-		for j = 0, 8 do
-			local p = onDome(a, j / 9 * (math.pi / 2) * 0.93)
-			local q = onDome(a, (j + 1) / 9 * (math.pi / 2) * 0.93)
-			if not (atDoor and math.min(p.Y, q.Y) - c.Y < doorH) then
-				seg(p, q)
+	-- ===== Puertas =====
+	-- Cada entrada es un hueco exacto con marco de esclusa. Los soportes nacen ENTRE puertas
+	-- (desfasados media separación), así ninguno la cruza ni queda cortado a la mitad.
+	local gapsL = gaps or {}
+	local hgt = math.min(14, R * 0.5)
+	local doorHalfW = if #gapsL > 4 then 7.6 else 6.2
+	local frameW = 1.4
+	local function angDiff(a: number, b: number): number
+		return ((a - b + math.pi) % (2 * math.pi)) - math.pi
+	end
+	-- recorta el arco [a0, a1] (radio rr) contra todas las puertas; devuelve los tramos que quedan
+	local function clipArc(a0: number, a1: number, rr: number, extra: number): { { number } }
+		local pieces = { { a0, a1 } }
+		for _, g in gapsL do
+			local d = (doorHalfW + extra) / math.max(rr, 1)
+			local out = {}
+			for _, pc in pieces do
+				local s0 = angDiff(pc[1], g)
+				local s1 = s0 + (pc[2] - pc[1])
+				if s1 <= -d or s0 >= d then
+					table.insert(out, pc)
+				else
+					if s0 < -d then
+						table.insert(out, { pc[1], pc[1] + (-d - s0) })
+					end
+					if s1 > d then
+						table.insert(out, { pc[1] + (d - s0), pc[2] })
+					end
+				end
 			end
+			pieces = out
+		end
+		return pieces
+	end
+
+	local ribs = 12 + (if L >= 3 then 4 else 0)
+	local ribOff = (gapsL[1] or 0) + math.pi / ribs
+	for k = 0, ribs - 1 do
+		local a = ribOff + k / ribs * math.pi * 2
+		for j = 0, 8 do
+			seg(onDome(a, j / 9 * (math.pi / 2) * 0.93), onDome(a, (j + 1) / 9 * (math.pi / 2) * 0.93))
 		end
 	end
 	local lats = if L >= 2 then { 0.22, 0.5, 0.8, 1.1 } else { 0.32, 0.72, 1.1 }
 	for _, phi in lats do
-		local low = math.sin(phi) * R < doorH
+		local rr = R * math.cos(phi)
+		local low = math.sin(phi) * R < hgt + 2
 		for k = 0, 31 do
-			local mid = (k + 0.5) / 32 * math.pi * 2
-			if not (low and nearGate(mid, gaps or {}, doorHalf + math.pi / 32)) then
-				seg(onDome(k / 32 * math.pi * 2, phi), onDome((k + 1) / 32 * math.pi * 2, phi), thick * 0.75)
+			local a0, a1 = k / 32 * math.pi * 2, (k + 1) / 32 * math.pi * 2
+			for _, pc in if low then clipArc(a0, a1, rr, frameW * 0.5) else { { a0, a1 } } do
+				if (pc[2] - pc[1]) * rr > 0.3 then
+					seg(onDome(pc[1], phi), onDome(pc[2], phi), thick * 0.75)
+				end
 			end
 		end
 	end
 	local top = part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(thick * 1.4, R * 0.24, R * 0.24), CFrame = CFrame.new(c + Vector3.new(0, R * 0.995, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = frame, CanQuery = false })
 	top.Parent = parent
 
-	local gapHalfBase = 9 / R
-	local gapHalfWall = 6.5 / R
+	-- zócalo oscuro alrededor (termina justo en los marcos de las puertas)
 	local n = math.max(48, math.floor(2 * math.pi * R / 6))
-	local wallH = math.min(22, R * 0.55)
-	local wallR = R * math.cos(math.asin(math.min(0.95, wallH * 0.5 / R)))
 	for k = 0, n - 1 do
-		local a = (k + 0.5) / n * math.pi * 2
-		if not nearGate(a, gaps or {}, gapHalfBase) then
-			local p = c + Vector3.new(math.cos(a) * R, 0.8, math.sin(a) * R)
-			local b = block(parent, CFrame.new(p) * CFrame.Angles(0, -a + math.pi / 2, 0), Vector3.new(2 * math.pi * R / n + 0.4, 1.6, thick * 1.6), Color3.fromRGB(110, 115, 160))
-			b.CanQuery = false
-			b.CanCollide = true
-		end
-		if not nearGate(a, gaps or {}, gapHalfWall + math.pi / n) then
-			local p = c + Vector3.new(math.cos(a) * wallR, wallH / 2, math.sin(a) * wallR)
-			local w = block(parent, CFrame.new(p) * CFrame.Angles(0, -a + math.pi / 2, 0), Vector3.new(2 * math.pi * wallR / n + 0.6, wallH, 1), Color3.new(1, 1, 1))
-			w.Name = "Wall"
-			w.Transparency = 1
-			w.CanCollide = true
-			w.CanQuery = false
+		local a0, a1 = k / n * math.pi * 2, (k + 1) / n * math.pi * 2
+		for _, pc in clipArc(a0, a1, R, frameW * 0.5) do
+			local span = (pc[2] - pc[1]) * R
+			if span > 0.2 then
+				local a = (pc[1] + pc[2]) / 2
+				local p = c + Vector3.new(math.cos(a) * R, 0.8, math.sin(a) * R)
+				local b = block(parent, CFrame.new(p) * CFrame.Angles(0, -a + math.pi / 2, 0), Vector3.new(span + 0.3, 1.6, thick * 1.6), Color3.fromRGB(110, 115, 160))
+				b.CanQuery = false
+				b.CanCollide = true
+			end
 		end
 	end
-	for _, g in gaps or {} do
+
+	-- Caparazón de choque con la forma exacta de la cúpula (invisible): no hay forma de entrar
+	-- más que por las puertas, ni saltando ni con el propulsor.
+	local PANEL = math.max(7, R / 9)
+	local phiD = math.asin(math.min(0.95, (hgt + 1.4) / R))
+	local phiTop = math.pi / 2 * 0.96
+	local bandsLow = math.max(1, math.ceil(phiD * R / PANEL))
+	local bandsHigh = math.max(1, math.ceil((phiTop - phiD) * R / PANEL))
+	local function shell(p0: number, p1: number, doorBand: boolean)
+		local ncol = math.max(8, math.ceil(2 * math.pi * R * math.cos(p0) / PANEL))
+		for k = 0, ncol - 1 do
+			local a0, a1 = k / ncol * math.pi * 2, (k + 1) / ncol * math.pi * 2
+			for _, pc in if doorBand then clipArc(a0, a1, R * math.cos(p1), 0) else { { a0, a1 } } do
+				local da = pc[2] - pc[1]
+				if da * R * math.cos(p0) > 0.05 then
+					local am, pm = (pc[1] + pc[2]) / 2, (p0 + p1) / 2
+					local pos = onDome(am, pm)
+					local east = Vector3.new(-math.sin(am), 0, math.cos(am))
+					local north = Vector3.new(-math.cos(am) * math.sin(pm), math.cos(pm), -math.sin(am) * math.sin(pm))
+					local w = Instance.new("Part")
+					w.Name = "Wall"
+					w.Anchored = true
+					w.CanQuery = false
+					w.CanTouch = false
+					w.CastShadow = false
+					w.Transparency = 1
+					w.Size = Vector3.new(2 * R * math.cos(p0) * math.sin(da / 2) + 0.5, 2 * R * math.sin((p1 - p0) / 2) + 0.5, 1.2)
+					w.CFrame = CFrame.fromMatrix(pos, east, north)
+					w.Parent = parent
+				end
+			end
+		end
+	end
+	for b = 0, bandsLow - 1 do
+		shell(b / bandsLow * phiD, (b + 1) / bandsLow * phiD, true)
+	end
+	for b = 0, bandsHigh - 1 do
+		shell(phiD + b / bandsHigh * (phiTop - phiD), phiD + (b + 1) / bandsHigh * (phiTop - phiD), false)
+	end
+	local cap = part({ Name = "Wall", Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.2, 2 * R * math.cos(phiTop) + 2, 2 * R * math.cos(phiTop) + 2), CFrame = CFrame.new(c + Vector3.new(0, R * math.sin(phiTop), 0)) * CFrame.Angles(0, 0, math.rad(90)), Transparency = 1, CanCollide = true, CanQuery = false })
+	cap.Parent = parent
+
+	-- Marco de esclusa en cada puerta: paredes laterales con profundidad, dintel y luces
+	for _, g in gapsL do
 		local dir = Vector3.new(math.cos(g), 0, math.sin(g))
 		local side = dir:Cross(Vector3.yAxis)
-		local base = c + dir * (R - 0.4)
-		local hgt = math.min(14, R * 0.5)
+		local rot = CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation
+		local depth = 6.5
+		local mid = c + dir * (R - 0.6)
 		for _, s in { -1, 1 } do
-			local post = block(parent, CFrame.new(base + side * s * 6.2 + Vector3.new(0, hgt / 2, 0)), Vector3.new(1.4, hgt, 1.4), frame)
-			post.CanQuery = false
-			local strip = block(parent, CFrame.new(base + side * s * 6.2 + dir * 0.75 + Vector3.new(0, hgt / 2, 0)), Vector3.new(0.4, hgt - 1, 0.2), accent, Enum.Material.Neon)
-			strip.CanQuery = false
+			local sp = mid + side * s * (doorHalfW + frameW / 2)
+			local wall = block(parent, CFrame.new(sp + Vector3.new(0, hgt / 2, 0)) * rot, Vector3.new(frameW, hgt, depth), frame, nil, true)
+			wall.CanQuery = false
+			for _, e in { -1, 1 } do
+				local strip = block(parent, CFrame.new(sp - side * s * (frameW / 2 + 0.05) + dir * e * (depth / 2 - 0.5) + Vector3.new(0, hgt / 2, 0)) * rot, Vector3.new(0.1, hgt - 1.2, 0.35), accent, Enum.Material.Neon)
+				strip.CanQuery = false
+			end
+			local foot = block(parent, CFrame.new(sp + Vector3.new(0, 0.5, 0)) * rot, Vector3.new(frameW + 0.6, 1, depth + 0.6), Color3.fromRGB(95, 98, 140), nil, true)
+			foot.CanQuery = false
 		end
-		local lintel = block(parent, CFrame.new(base + Vector3.new(0, hgt + 0.6, 0)) * CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation, Vector3.new(14, 1.2, 1.8), frame)
+		local lintel = block(parent, CFrame.new(mid + Vector3.new(0, hgt + 0.7, 0)) * rot, Vector3.new(2 * (doorHalfW + frameW) + 0.4, 1.4, depth + 0.4), frame, nil, true)
 		lintel.CanQuery = false
-		local glow = block(parent, CFrame.new(base + dir * 0.95 + Vector3.new(0, hgt + 0.6, 0)) * CFrame.fromMatrix(Vector3.zero, side, Vector3.yAxis).Rotation, Vector3.new(12.5, 0.35, 0.2), accent, Enum.Material.Neon)
-		glow.CanQuery = false
+		for _, e in { -1, 1 } do
+			local glow = block(parent, CFrame.new(mid + dir * e * (depth / 2 + 0.25) + Vector3.new(0, hgt + 0.7, 0)) * rot, Vector3.new(2 * doorHalfW, 0.35, 0.12), accent, Enum.Material.Neon)
+			glow.CanQuery = false
+		end
+		-- luz de aviso encima de la esclusa
+		local lampP = block(parent, CFrame.new(mid + Vector3.new(0, hgt + 1.9, 0)) * rot, Vector3.new(2.2, 1, 1.2), accent, Enum.Material.Neon)
+		lampP.CanQuery = false
+		light(lampP, accent, 12, 0.8)
 	end
 
 	local supports = 4 + L * 2
@@ -718,6 +797,17 @@ function Zoo.zoneOf(player: Player): CFrame?
 	return if l then zoneCF(l) else nil
 end
 
+-- zonas de impacto sin dueño: ahí cae la lluvia general (cualquiera puede romperlos)
+function Zoo.freeZones(): { CFrame }
+	local list = {}
+	for _, l in lands do
+		if not l.owner then
+			table.insert(list, zoneCF(l))
+		end
+	end
+	return list
+end
+
 function Zoo.inAnyZone(pos: Vector3, margin: number?): boolean
 	local m = margin or 0
 	for _, l in lands do
@@ -733,7 +823,7 @@ end
 local zoneLabels: { [number]: { TextLabel } } = {}
 function setZoneOwner(l: Land, name: string?)
 	for _, t in zoneLabels[l.index] or {} do
-		t.Text = if name then "de " .. name .. "  •  solo el dueño los rompe" else "Libre"
+		t.Text = if name then "de " .. name .. "  •  solo el dueño los rompe" else "Libre  •  cualquiera los rompe"
 	end
 end
 
@@ -917,10 +1007,35 @@ local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame, 
 		end
 	end
 	rig:SetAttribute("Rarity", rarity.id)
+	rig:SetAttribute("Species", info.key)
 	rig:SetAttribute("Float", FLYERS[rarity.id] == true)
 	rig:SetAttribute("BaseCF", root)
 	rig:SetAttribute("Wander", true)
 	if body then
+		-- brillo de rareza: luz suave desde la Legendaria, chispas desde la Celestial
+		if rarity.tier >= 5 then
+			local pl = Instance.new("PointLight")
+			pl.Color = rarity.color
+			pl.Range = 6 + rarity.tier * 0.8
+			pl.Brightness = 0.5 + (rarity.tier - 5) * 0.12
+			pl.Shadows = false
+			pl.Parent = body
+		end
+		if rarity.tier >= 7 then
+			local sa = Instance.new("Attachment")
+			sa.Name = "Sparkle"
+			sa.Parent = body
+			local sp = Instance.new("ParticleEmitter")
+			sp.Color = ColorSequence.new(rarity.color, Color3.new(1, 1, 1))
+			sp.LightEmission = 1
+			sp.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.22), NumberSequenceKeypoint.new(1, 0) })
+			sp.Speed = NumberRange.new(0.3, 0.9)
+			sp.SpreadAngle = Vector2.new(180, 180)
+			sp.Lifetime = NumberRange.new(0.8, 1.4)
+			sp.Rate = 3 + (rarity.tier - 7) * 2
+			sp.Shape = Enum.ParticleEmitterShape.Box
+			sp.Parent = sa
+		end
 		local mut = mutation and Economy.MUT_BY_ID[mutation]
 		label(body, string.format("%s%s\n%s/s", if mut then mut.name .. " " else "", info.creature, Economy.format(Economy.petCps(rarity.tier, mutation))),
 			if mut then mut.color else rarity.color, PET_HEIGHT * 0.75 + lift)

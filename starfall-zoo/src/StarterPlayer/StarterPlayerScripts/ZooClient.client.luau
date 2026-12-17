@@ -7,7 +7,9 @@
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local camera = workspace.CurrentCamera
+local playerPos: Vector3? = nil -- dónde está el jugador (las mascotas lo saludan)
 
 type Bone = { part: BasePart, name: string, rel: CFrame, joint: Vector3, size: Vector3, side: number, follow: string? }
 type Entry = {
@@ -18,6 +20,7 @@ type Entry = {
 	kind: string, bones: { [string]: Bone }, boneList: { Bone }, scale: number, phase: number,
 	mode: string, st: number, nextSpecial: number, alt: number, lastSc: number, hidden: boolean,
 	orbitA: number, orbitR: number, trail: Trail?, gui: BillboardGui?, extra: { [string]: any },
+	shadow: BasePart?, shadowW: number, groundY: number, greetAt: number, near: boolean,
 }
 local entries: { [Model]: Entry } = {}
 
@@ -31,10 +34,24 @@ local SPECIES: { [string]: { gait: string, speed: number, special: string, every
 	Celestial = { gait = "swim", speed = 3, special = "breach", every = 11 },
 	Cosmic = { gait = "fly", speed = 5.5, special = "phoenix", every = 8, trail = Color3.fromRGB(255, 140, 80) },
 	Singular = { gait = "prowl", speed = 3.5, special = "blackhole", every = 10 },
-	Divine = { gait = "walk", speed = 3.5, special = "dragon", every = 9, trail = Color3.fromRGB(255, 236, 150) },
-	Primordial = { gait = "walk", speed = 3, special = "roar", every = 10 },
+	Divine = { gait = "walk", speed = 3.5, special = "halo", every = 10, trail = Color3.fromRGB(255, 236, 150) },
+	Primordial = { gait = "walk", speed = 3, special = "quake", every = 10 },
+	-- segunda especie de cada rareza: movimientos propios
+	Common_2 = { gait = "run", speed = 5.5, special = "roll", every = 9 },
+	Uncommon_2 = { gait = "walk", speed = 2.5, special = "bubbles", every = 10 },
+	Rare_2 = { gait = "walk", speed = 5, special = "dig", every = 10 },
+	Epic_2 = { gait = "walk", speed = 5, special = "pounce", every = 9 },
+	Legendary_2 = { gait = "walk", speed = 4, special = "glow", every = 11 },
+	Mythic_2 = { gait = "walk", speed = 4, special = "dive", every = 10, trail = Color3.fromRGB(120, 230, 255) },
+	Celestial_2 = { gait = "swim", speed = 3.5, special = "loop", every = 9, trail = Color3.fromRGB(140, 200, 255) },
+	Cosmic_2 = { gait = "fly", speed = 5, special = "spin", every = 8 },
+	Singular_2 = { gait = "prowl", speed = 4, special = "split", every = 9 },
 }
-local DURATION = { superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4.5, soar = 8, blackhole = 3.6, dragon = 9.5, phoenix = 9 }
+local DURATION = {
+	superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4.5, soar = 8, blackhole = 3.6, dragon = 9.5, phoenix = 9,
+	roll = 3.6, bubbles = 4, dig = 4, pounce = 2.6, glow = 3.4, dive = 6, loop = 3.6, spin = 3, split = 2.8, halo = 7, quake = 3.2,
+}
+local TRAIL_MODES = { zoomies = true, fly = true, soar = true, dragon = true, phoenix = true, dive = true, loop = true, halo = true }
 
 local function ease(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -86,6 +103,55 @@ local function burst(pos: Vector3, color: Color3, count: number, speed: number, 
 	e.Parent = att
 	e:Emit(count)
 	Debris:AddItem(att, 1.2)
+end
+
+-- un emoji que sube y se desvanece
+local function emote(pos: Vector3, text: string, color: Color3)
+	local att = Instance.new("Attachment")
+	att.WorldPosition = pos
+	att.Parent = workspace.Terrain
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(42, 42)
+	bb.LightInfluence = 0
+	bb.MaxDistance = 90
+	bb.Adornee = att
+	bb.Parent = att
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Size = UDim2.fromScale(1, 1)
+	l.Text = text
+	l.TextScaled = true
+	l.Font = Enum.Font.FredokaOne
+	l.TextColor3 = color
+	l.TextStrokeTransparency = 0.3
+	l.Parent = bb
+	local sc = Instance.new("UIScale")
+	sc.Scale = 0.3
+	sc.Parent = l
+	TweenService:Create(sc, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	TweenService:Create(bb, TweenInfo.new(1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { StudsOffsetWorldSpace = Vector3.new(0, 3.5, 0) }):Play()
+	TweenService:Create(l, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.9), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+	Debris:AddItem(att, 1.6)
+end
+
+local function bubble(pos: Vector3)
+	local s = 0.35 + math.random() * 0.4
+	local p = fxPart(Enum.PartType.Ball, Color3.fromRGB(180, 235, 255), Vector3.one * s, CFrame.new(pos), Enum.Material.Glass)
+	p.Transparency = 0.35
+	local to = pos + Vector3.new(math.random() * 2 - 1, 4 + math.random() * 2, math.random() * 2 - 1)
+	TweenService:Create(p, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { CFrame = CFrame.new(to), Transparency = 1, Size = Vector3.one * s * 1.6 }):Play()
+	Debris:AddItem(p, 1.5)
+end
+
+local function lightPillar(pos: Vector3, color: Color3, dur: number)
+	local cf = CFrame.new(pos + Vector3.new(0, 14, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	local p = fxPart(Enum.PartType.Cylinder, color, Vector3.new(28, 0.4, 0.4), cf)
+	p.Transparency = 0.25
+	TweenService:Create(p, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Size = Vector3.new(28, 4, 4) }):Play()
+	task.delay(dur, function()
+		TweenService:Create(p, TweenInfo.new(0.6), { Size = Vector3.new(28, 0.1, 0.1), Transparency = 1 }):Play()
+	end)
+	Debris:AddItem(p, dur + 0.7)
 end
 
 local function blackHole(pos: Vector3, grow: boolean, dur: number)
@@ -207,6 +273,10 @@ local function track(model: Model)
 		seed = (seed * 31 + string.byte(model.Name, k)) % 1000003
 	end
 	local kind = (model:GetAttribute("Rarity") :: string?) or ""
+	local spKey = model:GetAttribute("Species")
+	if typeof(spKey) == "string" and SPECIES[spKey] then
+		kind = spKey
+	end
 	local sp = SPECIES[kind]
 	local e: Entry = {
 		model = model, parts = parts, rel = rel, base = base, seed = (seed % 1000) / 100,
@@ -222,7 +292,33 @@ local function track(model: Model)
 		kind = kind, bones = bones, boneList = boneList, scale = scale, phase = 0,
 		mode = "walk", st = 0, nextSpecial = 0, alt = 0, lastSc = 1, hidden = false,
 		orbitA = 0, orbitR = 0, trail = nil, gui = model:FindFirstChildWhichIsA("BillboardGui", true), extra = {},
+		shadow = nil, shadowW = 0, groundY = base.Position.Y, greetAt = 0, near = false,
 	}
+	-- sombra suave bajo la mascota (se encoge y aclara cuando vuela)
+	if e.wander and bones.Body then
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { model }
+		local hit = workspace:Raycast(base.Position + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), params)
+		e.groundY = if hit then hit.Position.Y else base.Position.Y
+		local bs = bones.Body.size
+		e.shadowW = math.max(bs.X, bs.Z) * 1.15 + 0.6
+		local sh = Instance.new("Part")
+		sh.Name = "Shadow"
+		sh.Shape = Enum.PartType.Cylinder
+		sh.Size = Vector3.new(0.06, e.shadowW, e.shadowW)
+		sh.Color = Color3.fromRGB(10, 6, 30)
+		sh.Material = Enum.Material.SmoothPlastic
+		sh.Transparency = 0.55
+		sh.Anchored = true
+		sh.CanCollide = false
+		sh.CanQuery = false
+		sh.CanTouch = false
+		sh.CastShadow = false
+		sh.CFrame = CFrame.new(base.Position.X, e.groundY + 0.05, base.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
+		sh.Parent = model
+		e.shadow = sh
+	end
 	e.speed = (if sp then sp.speed else 4) * (0.85 + e.rnd:NextNumber() * 0.3)
 	e.pause = e.rnd:NextNumber() * 2
 	e.nextSpecial = os.clock() + 3 + e.rnd:NextNumber() * ((if sp then sp.every else 12))
@@ -366,7 +462,7 @@ local function startSpecial(e: Entry)
 	local rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
 	e.orbitA = math.atan2(rel.Z, rel.X)
 	e.orbitR = math.clamp(rel.Magnitude, e.inner + 4, math.max(e.inner + 4, e.radius - 5))
-	if e.trail and (e.mode == "zoomies" or e.mode == "fly" or e.mode == "soar" or e.mode == "dragon" or e.mode == "phoenix") then
+	if e.trail and TRAIL_MODES[e.mode] then
 		e.trail.Enabled = true
 	end
 end
@@ -397,10 +493,28 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 	local h, pitch, roll, sc, tuck = 0, 0, 0, 1, 0
 	local moving = false
 
+	-- ¿el jugador está cerca? se detiene, lo mira y lo saluda
+	local greeting = false
+	if e.mode == "walk" and playerPos then
+		local to = Vector3.new(playerPos.X - e.pos.X, 0, playerPos.Z - e.pos.Z)
+		local near = to.Magnitude < 9 and to.Magnitude > 0.5
+		if near then
+			greeting = true
+			e.pause = math.max(e.pause, 0.4)
+			e.heading = e.heading:Lerp(to.Unit, math.min(1, dt * 4)).Unit
+			if not e.near and os.clock() - e.greetAt > 12 then
+				e.greetAt = os.clock()
+				local head = e.bones.Head and e.bones.Head.part
+				emote((if head then head.Position else e.pos) + Vector3.new(0, 1.5, 0), "❤", Color3.fromRGB(255, 110, 160))
+			end
+		end
+		e.near = near
+	end
+
 	if e.mode == "walk" then
 		if e.pause > 0 then
 			e.pause -= dt
-			if os.clock() >= e.nextSpecial then
+			if os.clock() >= e.nextSpecial and not greeting then
 				startSpecial(e)
 			end
 		else
@@ -453,7 +567,15 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 	if gait ~= "swim" then
 		R(P, "Tail", 0, math.sin(s * (if moving then 7 else 2.5)) * (if moving then 0.35 else 0.25))
 	end
-	if not moving and e.mode == "walk" then
+	if greeting then
+		local g = os.clock() - e.greetAt
+		if g < 1.2 then
+			h += math.abs(math.sin(g * 9)) * 0.35 * (1 - g / 1.2)
+		end
+		R(P, "Head", 0.22, 0, math.sin(s * 3) * 0.12)
+		R(P, "Tail", 0, math.sin(s * 10) * 0.35)
+		wings(e, P, 0.25 + math.sin(s * 6) * 0.2)
+	elseif not moving and e.mode == "walk" then
 		R(P, "Head", math.sin(s * 0.9) * 0.06, math.sin(s * 0.45) * 0.45)
 		wings(e, P, 0.15 + math.sin(s * 1.5) * 0.08)
 	else
@@ -649,6 +771,214 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 			end
 		end
 	end
+	if e.mode == "roll" then
+		-- HÁMSTER: se hace bolita y rueda en círculos
+		tuck = ease(t / 0.35) * (1 - ease((t - (D - 0.45)) / 0.45))
+		orbit(e, dt, 11, 0, 1)
+		pitch = -math.pi * 2 * 4 * ease(t / D)
+		h = 0.45 * tuck
+		if math.floor(t * 5) ~= math.floor((t - dt) * 5) then
+			burst(Vector3.new(e.pos.X, e.groundY + 0.4, e.pos.Z), Color3.fromRGB(255, 230, 180), 4, 3, 0.4)
+		end
+		if t > D - 0.4 and not e.extra.puff then
+			e.extra.puff = true
+			emote(bodyPos + Vector3.new(0, 2.2, 0), "✨", Color3.fromRGB(255, 230, 150))
+		end
+	elseif e.mode == "bubbles" then
+		-- AJOLOTE: se para, chapotea en el aire y suelta burbujas
+		local k = ease(t / 0.4) * (1 - ease((t - (D - 0.5)) / 0.5))
+		pitch = 0.32 * k
+		roll = math.sin(t * 6) * 0.1 * k
+		h = 0.3 * k
+		R(P, "Head", -0.15 * k + math.sin(t * 4) * 0.15 * k, math.sin(t * 3) * 0.3 * k)
+		R(P, "Tail", 0, math.sin(t * 9) * 0.6 * k)
+		legs(e, P, t * 10, 0.45 * k)
+		local head = e.bones.Head and e.bones.Head.part
+		if k > 0.5 and math.floor(t * 6) ~= math.floor((t - dt) * 6) then
+			bubble((if head then head.Position else bodyPos) + Vector3.new(0, 0.6, 0) + e.heading * 0.6)
+		end
+		if t > 1.2 and not e.extra.sing then
+			e.extra.sing = true
+			emote((if head then head.Position else bodyPos) + Vector3.new(0, 1.6, 0), "♪", Color3.fromRGB(150, 235, 255))
+		end
+	elseif e.mode == "dig" then
+		-- MAPACHE: escarba como loco y saca un cristal brillante
+		local k = ease(t / 0.4) * (1 - ease((t - (D - 0.6)) / 0.6))
+		pitch = -0.35 * k
+		R(P, "Head", -0.45 * k)
+		R(P, "LegFL", math.sin(t * 18) * 0.9 * k)
+		R(P, "LegFR", -math.sin(t * 18) * 0.9 * k)
+		R(P, "Tail", 0.3 * k, math.sin(t * 6) * 0.5)
+		if k > 0.5 and t < D - 1.1 and math.floor(t * 7) ~= math.floor((t - dt) * 7) then
+			burst(Vector3.new(e.pos.X, e.groundY + 0.4, e.pos.Z) + e.heading * 1.6, Color3.fromRGB(150, 130, 210), 6, 6, 0.45)
+		end
+		if t > D - 1.1 then
+			h += arc((t - (D - 1.1)) / 0.6) * 1.4
+			if not e.extra.found then
+				e.extra.found = true
+				emote(bodyPos + Vector3.new(0, 2.4, 0), "💎", Color3.fromRGB(120, 220, 255))
+				burst(bodyPos + Vector3.new(0, 1, 0), Color3.fromRGB(120, 220, 255), 16, 7, 0.5)
+			end
+		end
+	elseif e.mode == "pounce" then
+		-- TIGRE: se agazapa moviendo la cola y salta encima de algo invisible
+		if t < 1.0 then
+			local k = ease(t / 0.4)
+			h = -0.35 * k
+			pitch = -0.12 * k
+			roll = math.sin(t * 22) * 0.035 * k
+			R(P, "Tail", 0.2, math.sin(t * 14) * 0.5)
+			R(P, "Head", -0.1 * k)
+		elseif t < 1.8 then
+			local k = (t - 1.0) / 0.8
+			h = arc(k) * 4
+			pitch = 0.35 * math.cos(k * math.pi)
+			R(P, "LegFL", -0.9)
+			R(P, "LegFR", -0.9)
+			R(P, "LegBL", 0.9)
+			R(P, "LegBR", 0.9)
+			local np = e.pos + e.heading * dt * 13
+			local rel = Vector3.new(np.X - e.home.X, 0, np.Z - e.home.Z)
+			if rel.Magnitude < e.radius - 2 and rel.Magnitude > e.inner + 1 then
+				e.pos = np
+			end
+		else
+			if not e.extra.land then
+				e.extra.land = true
+				ring(Vector3.new(e.pos.X, e.groundY + 0.3, e.pos.Z), Color3.fromRGB(200, 140, 255), 2, 12, 0.5)
+				burst(Vector3.new(e.pos.X, e.groundY + 0.5, e.pos.Z), Color3.fromRGB(200, 170, 255), 14, 8, 0.6)
+			end
+			local k = 1 - ease((t - 1.8) / 0.8)
+			h = -0.25 * k
+			R(P, "Tail", 0, math.sin(t * 10) * 0.4 * k)
+		end
+	elseif e.mode == "glow" then
+		-- CIERVO DE CRISTAL: se levanta en dos patas y sus astas iluminan todo
+		local k = ease(t / 0.5) * (1 - ease((t - (D - 0.7)) / 0.7))
+		pitch = 0.5 * k
+		h = 0.4 * k
+		R(P, "LegFL", -0.9 * k)
+		R(P, "LegFR", -0.7 * k)
+		R(P, "Head", 0.3 * k)
+		local head = e.bones.Head and e.bones.Head.part
+		local hp = if head then head.Position else bodyPos
+		if t > 0.6 and not e.extra.flash then
+			e.extra.flash = true
+			ring(hp, Color3.fromRGB(255, 225, 120), 1, 18, 0.8)
+			ring(Vector3.new(e.pos.X, e.groundY + 0.3, e.pos.Z), Color3.fromRGB(255, 240, 180), 2, 14, 0.8)
+			emote(hp + Vector3.new(0, 2, 0), "✦", Color3.fromRGB(255, 225, 120))
+		end
+		if k > 0.6 and math.floor(t * 4) ~= math.floor((t - dt) * 4) then
+			burst(hp + Vector3.new(0, 1, 0), Color3.fromRGB(255, 220, 110), 8, 5, 0.4)
+		end
+	elseif e.mode == "dive" then
+		-- GRIFO: sube alto girando y cae en picada hasta el suelo
+		local domeR = e.radius + 5
+		local top = math.min(math.sqrt(math.max(0, domeR * domeR - e.orbitR * e.orbitR)) * 0.72, 22)
+		if t < 3.2 then
+			local k = ease(t / 2)
+			orbit(e, dt, 10, top, k)
+			h = top * k + math.sin(t * 2.5) * 0.8 * k
+			wings(e, P, math.sin(t * 8) * 0.9 * (0.4 + k))
+			pitch = -0.15 * k
+			roll = -0.3 * k
+		elseif t < 4.3 then
+			local k = (t - 3.2) / 1.1
+			orbit(e, dt, 20, top, 1)
+			h = top * (1 - ease(k))
+			pitch = -0.75 * (1 - ease((k - 0.8) / 0.2))
+			wings(e, P, -0.6)
+		else
+			if not e.extra.land then
+				e.extra.land = true
+				ring(Vector3.new(e.pos.X, e.groundY + 0.3, e.pos.Z), Color3.fromRGB(120, 230, 255), 3, 20, 0.7)
+				burst(Vector3.new(e.pos.X, e.groundY + 0.6, e.pos.Z), Color3.fromRGB(200, 240, 255), 25, 14, 0.9)
+			end
+			local k = 1 - ease((t - 4.3) / 1.2)
+			wings(e, P, 1.0 * k + math.sin(t * 6) * 0.2 * k)
+			pitch = 0.15 * k
+		end
+		if e.bones.LegL then R(P, "LegL", 0.6) end
+		if e.bones.LegR then R(P, "LegR", 0.6) end
+	elseif e.mode == "loop" then
+		-- MANTARRAYA: da una vuelta completa en el aire dejando estela
+		local th = math.pi * 2 * ease(t / D)
+		h += 4 * (1 - math.cos(th))
+		pitch = th
+		e.pos += e.heading * dt * 5
+		local rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
+		if rel.Magnitude > e.radius - 3 then
+			e.heading = -e.heading
+		end
+		wings(e, P, math.sin(t * 5) * 0.6)
+		if math.floor(t * 8) ~= math.floor((t - dt) * 8) then
+			burst(bodyPos, Color3.fromRGB(160, 210, 255), 4, 2, 0.5)
+		end
+	elseif e.mode == "spin" then
+		-- BÚHO: gira la cabeza completa, ulula y esponja las plumas
+		R(P, "Head", 0, math.pi * 2 * ease(t / 1.3))
+		local k = ease((t - 1.3) / 0.3) * (1 - ease((t - (D - 0.4)) / 0.4))
+		wings(e, P, 0.7 * k)
+		sc += 0.06 * k * (0.5 + 0.5 * math.sin(t * 12))
+		if t > 1.35 and not e.extra.hoot then
+			e.extra.hoot = true
+			local head = e.bones.Head and e.bones.Head.part
+			local hp = if head then head.Position else bodyPos
+			ring(hp, Color3.fromRGB(255, 160, 220), 1, 10, 0.7)
+			emote(hp + Vector3.new(0, 1.8, 0), "★", Color3.fromRGB(255, 180, 230))
+		end
+	elseif e.mode == "split" then
+		-- ZORRO CUÁNTICO: parpadea entre tres lugares
+		local seg = math.floor(t / 0.7)
+		local k = (t % 0.7)
+		sc = if k < 0.12 then 0 else ease((k - 0.12) / 0.12)
+		if not e.extra["j" .. seg] and k < 0.12 and seg > 0 then
+			e.extra["j" .. seg] = true
+			burst(bodyPos, Color3.fromRGB(170, 110, 255), 10, 5, 0.5)
+			local a = e.rnd:NextNumber() * math.pi * 2
+			local d = e.inner + 4 + e.rnd:NextNumber() * math.max(1, e.radius - e.inner - 8)
+			e.pos = Vector3.new(e.home.X + math.cos(a) * d, e.pos.Y, e.home.Z + math.sin(a) * d)
+		end
+		R(P, "Tail", 0.3, math.sin(t * 16) * 0.5)
+	elseif e.mode == "halo" then
+		-- SERAFÍN: sube despacio con las alas abiertas dentro de un pilar de luz dorada
+		local k = ease(t / 2) * (1 - ease((t - (D - 1.8)) / 1.8))
+		h = 9 * k + math.sin(t * 1.6) * 0.6 * k
+		wings(e, P, 0.9 * k + math.sin(t * 2.2) * 0.35 * k)
+		pitch = 0.1 * k
+		if e.bones.LegL then R(P, "LegL", 0.5 * k) end
+		if e.bones.LegR then R(P, "LegR", 0.5 * k) end
+		R(P, "Head", 0.25 * k)
+		if t > 1.4 and not e.extra.pillar then
+			e.extra.pillar = true
+			lightPillar(Vector3.new(e.pos.X, e.groundY, e.pos.Z), Color3.fromRGB(255, 230, 140), 3.4)
+			ring(Vector3.new(e.pos.X, e.groundY + 0.3, e.pos.Z), Color3.fromRGB(255, 236, 160), 2, 18, 0.9)
+		end
+		if k > 0.7 and math.floor(t * 5) ~= math.floor((t - dt) * 5) then
+			burst(bodyPos, Color3.fromRGB(255, 240, 170), 6, 4, 0.5)
+		end
+	elseif e.mode == "quake" then
+		-- TITANÉBULA: se para en dos patas y golpea el suelo con ondas de nebulosa
+		local up = ease(t / 1.0)
+		local slam = ease((t - 1.0) / 0.18)
+		local k = up * (1 - slam)
+		pitch = 0.6 * k - 0.08 * slam * (1 - ease((t - 1.6) / 0.8))
+		h = 0.8 * k
+		R(P, "LegFL", -1.0 * k)
+		R(P, "LegFR", -1.0 * k)
+		R(P, "Head", 0.35 * k)
+		if slam > 0.9 and not e.extra.slam then
+			e.extra.slam = true
+			local g = Vector3.new(e.pos.X, e.groundY + 0.3, e.pos.Z)
+			for i, col in { Color3.fromRGB(200, 120, 255), Color3.fromRGB(255, 130, 200), Color3.fromRGB(120, 170, 255) } do
+				task.delay((i - 1) * 0.18, function()
+					ring(g, col, 2, 18 + i * 6, 0.8)
+				end)
+			end
+			burst(g + Vector3.new(0, 0.4, 0), Color3.fromRGB(210, 150, 255), 40, 16, 1.1)
+		end
+		sc += math.sin(t * 30) * 0.01 * slam * (1 - ease((t - 1.3) / 0.5))
+	end
 	if e.mode ~= "walk" and t >= D then
 		endSpecial(e)
 	end
@@ -662,6 +992,9 @@ RunService.RenderStepped:Connect(function(dt)
 	t += dt
 	local camPos = camera.CFrame.Position
 	local now = workspace:GetServerTimeNow()
+	local myChar = Players.LocalPlayer.Character
+	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+	playerPos = if myRoot then myRoot.Position else nil
 	local updateLabels = t - lastLabel > 0.25
 	if updateLabels then
 		lastLabel = t
@@ -698,9 +1031,21 @@ RunService.RenderStepped:Connect(function(dt)
 					p.LocalTransparencyModifier = if hidden then 1 else 0
 				end
 				if e.gui then e.gui.Enabled = not hidden end
+				if e.shadow then e.shadow.LocalTransparencyModifier = if hidden then 1 else 0 end
 			end
 			if hidden then
 				continue
+			end
+			local sh = e.shadow
+			if sh then
+				local air = math.max(0, h + (if e.float then 1.2 else 0))
+				local k = 1 - math.clamp(air / 18, 0, 0.65)
+				local w = e.shadowW * k * sc
+				if math.abs(sh.Size.Y - w) > 0.05 then
+					sh.Size = Vector3.new(0.06, w, w)
+					sh.Transparency = 0.55 + (1 - k) * 0.5
+				end
+				sh.CFrame = CFrame.new(e.pos.X, e.groundY + 0.05, e.pos.Z) * CFrame.Angles(0, 0, math.rad(90))
 			end
 			sc = math.max(sc, 0.03)
 			local rootCF = CFrame.lookAt(e.pos, e.pos + e.heading) * CFrame.new(0, h, 0)

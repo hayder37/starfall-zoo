@@ -92,7 +92,7 @@ local function defaultProfile(): Profile
 		v = 1, coins = 0, total = 0, pets = {}, index = index, captures = 0,
 		up = { power = 0, damage = 0, reload = 0, luck = 0, speed = 0, bag = 0 }, slots = 0, dome = 1,
 		weapons = { scrap = true }, weapon = "scrap", tut = 1,
-		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0,
+		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0, spx = {},
 	}
 end
 
@@ -112,6 +112,16 @@ local function reconcile(data: any): Profile
 	end
 	for _, r in Rarities.list do
 		data.index[r.id] = data.index[r.id] or 0
+	end
+	-- especies descubiertas (para el Índice): se completa con las mascotas que ya tenía
+	if type(data.spx) ~= "table" then
+		data.spx = {}
+	end
+	for _, pet in data.pets or {} do
+		if type(pet) == "table" and not pet.egg and type(pet.r) == "string" then
+			local key = pet.sp or pet.r
+			data.spx[key] = math.max(1, data.spx[key] or 0)
+		end
 	end
 	for _, u in Eco.UPGRADES do
 		data.up[u.id] = data.up[u.id] or 0
@@ -676,6 +686,15 @@ local function syncAll(player: Player)
 			end
 		end
 	end
+	local spIndex = player:FindFirstChild("SpeciesIndex")
+	if spIndex then
+		for key, c in (p :: any).spx or {} do
+			local v = spIndex:FindFirstChild(key) :: IntValue?
+			if v then
+				v.Value = c
+			end
+		end
+	end
 	syncTools(player)
 	syncWeapon(player)
 	sendState(player)
@@ -826,6 +845,15 @@ function Service.giantReward(player: Player, breaker: boolean)
 	notify(player, { kind = "giantReward", coins = amount, breaker = breaker })
 end
 
+local function addSpecies(p: Profile, key: string)
+	local spx = (p :: any).spx
+	if type(spx) ~= "table" then
+		spx = {}
+		;(p :: any).spx = spx
+	end
+	spx[key] = (spx[key] or 0) + 1
+end
+
 -- ===== Nacimiento de huevos en la cúpula =====
 local function hatchEgg(player: Player, p: Profile, item: Pet)
 	local r = rarityOf(item)
@@ -835,6 +863,7 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 		(item :: any).sp = Rarities.rollSpecies(rng, r.id)
 	end
 	local info = Rarities.pet(r.id, (item :: any).sp)
+	addSpecies(p, info.key)
 	item.egg = nil
 	item.hatchAt = nil
 	item.inc = nil
@@ -1037,7 +1066,9 @@ handlers.buy = function(player, p, msg)
 	if offer.kind == "egg" then
 		table.insert(p.pets, { id = newId(), r = offer.r, m = rollMutation(), egg = true })
 	else
-		table.insert(p.pets, { id = newId(), r = offer.r, m = offer.m, sp = Rarities.rollSpecies(rng, offer.r) } :: any)
+		local boughtSp = Rarities.rollSpecies(rng, offer.r)
+		addSpecies(p, boughtSp)
+		table.insert(p.pets, { id = newId(), r = offer.r, m = offer.m, sp = boughtSp } :: any)
 		if (p.index[offer.r] or 0) == 0 then
 			p.index[offer.r] = 1
 			checkMilestones(player, p)
@@ -1137,6 +1168,16 @@ local function onPlayerAdded(player: Player)
 		v.Parent = index
 	end
 	index.Parent = player
+	local spIndex = Instance.new("Folder")
+	spIndex.Name = "SpeciesIndex"
+	for _, r in Rarities.list do
+		for _, info in Rarities.speciesList(r.id) do
+			local v = Instance.new("IntValue")
+			v.Name = info.key
+			v.Parent = spIndex
+		end
+	end
+	spIndex.Parent = player
 
 	local p = loadProfile(player)
 	if not player.Parent then
@@ -1294,7 +1335,9 @@ function Service.start()
 			if cmd == "capture" or cmd == "egg" then
 				return Service.giveEgg(player, arg)
 			elseif cmd == "pet" then
-				table.insert(p.pets, { id = newId(), r = arg, m = nil, sp = Rarities.rollSpecies(rng, arg) } :: any)
+				local dsp = Rarities.rollSpecies(rng, arg)
+				addSpecies(p, dsp)
+				table.insert(p.pets, { id = newId(), r = arg, m = nil, sp = dsp } :: any)
 				p.index[arg] = math.max(1, p.index[arg] or 0)
 				autoPlace(p)
 				refreshZoo(player)
