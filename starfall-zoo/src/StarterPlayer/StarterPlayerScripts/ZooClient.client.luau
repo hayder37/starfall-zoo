@@ -46,10 +46,22 @@ local SPECIES: { [string]: { gait: string, speed: number, special: string, every
 	Celestial_2 = { gait = "swim", speed = 3.5, special = "loop", every = 9, trail = Color3.fromRGB(140, 200, 255) },
 	Cosmic_2 = { gait = "fly", speed = 5, special = "spin", every = 8 },
 	Singular_2 = { gait = "prowl", speed = 4, special = "split", every = 9 },
+	-- tercera especie (la más rara) y segunda de Divina y Primordial
+	Common_3 = { gait = "run", speed = 6.5, special = "zoomies", every = 9, trail = Color3.fromRGB(255, 190, 120) },
+	Uncommon_3 = { gait = "walk", speed = 1.8, special = "nap", every = 11 },
+	Rare_3 = { gait = "walk", speed = 5, special = "pounce", every = 9 },
+	Epic_3 = { gait = "prowl", speed = 4.5, special = "split", every = 9 },
+	Legendary_3 = { gait = "run", speed = 6, special = "zoomies", every = 10, trail = Color3.fromRGB(255, 220, 120) },
+	Mythic_3 = { gait = "walk", speed = 4, special = "dive", every = 9, trail = Color3.fromRGB(190, 150, 255) },
+	Celestial_3 = { gait = "swim", speed = 3.5, special = "breach", every = 9 },
+	Cosmic_3 = { gait = "walk", speed = 3.5, special = "glow", every = 9 },
+	Singular_3 = { gait = "walk", speed = 3.5, special = "roll", every = 9 },
+	Divine_2 = { gait = "walk", speed = 3.5, special = "soar", every = 9, trail = Color3.fromRGB(255, 245, 200) },
+	Primordial_2 = { gait = "walk", speed = 2.6, special = "quake", every = 10 },
 }
 local DURATION = {
 	superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4.5, soar = 8, blackhole = 3.6, dragon = 9.5, phoenix = 9,
-	roll = 3.6, bubbles = 4, dig = 4, pounce = 2.6, glow = 3.4, dive = 6, loop = 3.6, spin = 3, split = 2.8, halo = 7, quake = 3.2,
+	nap = 5.5, roll = 3.6, bubbles = 4, dig = 4, pounce = 2.6, glow = 3.4, dive = 6, loop = 3.6, spin = 3, split = 2.8, halo = 7, quake = 3.2,
 }
 local TRAIL_MODES = { zoomies = true, fly = true, soar = true, dragon = true, phoenix = true, dive = true, loop = true, halo = true }
 
@@ -771,7 +783,21 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 			end
 		end
 	end
-	if e.mode == "roll" then
+	if e.mode == "nap" then
+		-- CAPIBARA: se echa a dormir una siesta
+		local k = ease(t / 0.8) * (1 - ease((t - (D - 0.7)) / 0.7))
+		h = -0.35 * k
+		pitch = -0.05 * k
+		R(P, "Head", -0.25 * k + math.sin(t * 1.4) * 0.04 * k)
+		for n in LEGS4 do
+			if e.bones[n] then R(P, n, 0.9 * k * (if n == "LegFL" or n == "LegFR" then -1 else 1)) end
+		end
+		sc += math.sin(t * 2) * 0.015 * k
+		if k > 0.8 and math.floor(t / 1.2) ~= math.floor((t - dt) / 1.2) then
+			local head = e.bones.Head and e.bones.Head.part
+			emote((if head then head.Position else bodyPos) + Vector3.new(0, 1.4, 0), "Z", Color3.fromRGB(200, 220, 255))
+		end
+	elseif e.mode == "roll" then
 		-- HÁMSTER: se hace bolita y rueda en círculos
 		tuck = ease(t / 0.35) * (1 - ease((t - (D - 0.45)) / 0.45))
 		orbit(e, dt, 11, 0, 1)

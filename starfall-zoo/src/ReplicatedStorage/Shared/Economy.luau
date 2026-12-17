@@ -17,10 +17,12 @@ for _, m in Economy.MUTATIONS do
 	Economy.MUT_BY_ID[m.id] = m
 end
 
-function Economy.petCps(tier: number, mutation: string?): number
+-- sp: clave de la especie (la de la derecha de cada huevo produce más)
+function Economy.petCps(tier: number, mutation: string?, sp: string?): number
 	local base = Economy.CPS[tier] or 1
 	local m = mutation and Economy.MUT_BY_ID[mutation]
-	return base * (if m then m.mult else 1)
+	local Rar = require(script.Parent:WaitForChild("Rarities")) :: any
+	return math.floor(base * (if m then m.mult else 1) * Rar.speciesMult(sp) + 0.5)
 end
 
 Economy.SELL_FACTOR = 25 -- vender = 25 segundos de producción

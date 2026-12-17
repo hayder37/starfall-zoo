@@ -13,7 +13,7 @@ export type Rarity = {
 	desc: string, -- texto del Índice
 	choreo: string?, -- coreografía de nacimiento que usa (si no tiene propia)
 }
-export type PetInfo = { key: string, creature: string, species: string, desc: string }
+export type PetInfo = { key: string, creature: string, species: string, desc: string, chance: number?, mult: number? }
 
 local Rarities = {}
 
@@ -54,7 +54,36 @@ Rarities.extra = {
 	Celestial = { { key = "Celestial_2", creature = "Mantastral", species = "Mantarraya celestial", desc = "Planea entre las estrellas como si fueran olas." } },
 	Cosmic = { { key = "Cosmic_2", creature = "Buhónix", species = "Búho cósmico", desc = "Ve todo el universo con sus ojos de galaxia." } },
 	Singular = { { key = "Singular_2", creature = "Zorruántico", species = "Zorro cuántico", desc = "Está en dos lugares a la vez. Nadie sabe cuál es el real." } },
+	Divine = {},
+	Primordial = {},
 } :: { [string]: { PetInfo } }
+
+-- Tercera especie (la más rara y valiosa de cada huevo) y segunda de las rarezas nuevas
+local MORE: { [string]: PetInfo } = {
+	Common = { key = "Common_3", creature = "Ardiluna", species = "Ardilla lunar", desc = "Esconde estrellas fugaces en su cola esponjosa para el invierno." },
+	Uncommon = { key = "Uncommon_3", creature = "Capilunar", species = "Capibara lunar", desc = "Nada tranquila por los cráteres. Todos quieren ser su amigo." },
+	Rare = { key = "Rare_3", creature = "Pandacometa", species = "Panda rojo cometa", desc = "Su cola de fuego deja chispas naranjas cuando corre." },
+	Epic = { key = "Epic_3", creature = "Eclipantera", species = "Pantera de eclipse", desc = "Solo aparece cuando la Tierra tapa el Sol. Sus ojos brillan en la sombra." },
+	Legendary = { key = "Legendary_3", creature = "Solicornio", species = "Unicornio solar", desc = "Su cuerno es un rayo de sol. Galopa sobre la luz." },
+	Mythic = { key = "Mythic_3", creature = "Murcilunar", species = "Murciélago lunar", desc = "Duerme de cabeza en los anillos de Saturno." },
+	Celestial = { key = "Celestial_3", creature = "Koistelar", species = "Koi estelar", desc = "Nada contra la corriente del tiempo. Trae buena suerte." },
+	Cosmic = { key = "Cosmic_3", creature = "Pavostral", species = "Pavo real galáctico", desc = "Cuando abre la cola se ve un cielo lleno de galaxias." },
+	Singular = { key = "Singular_3", creature = "Antierizo", species = "Erizo de antimateria", desc = "Sus púas son de antimateria. Mejor no lo abraces." },
+	Divine = { key = "Divine_2", creature = "Cisnelux", species = "Cisne celestial", desc = "Sus alas de luz dibujan constelaciones nuevas." },
+	Primordial = { key = "Primordial_2", creature = "Mamutbula", species = "Mamut de nebulosa", desc = "Lleva un universo entero en sus colmillos." },
+}
+for id, info in MORE do
+	table.insert(Rarities.extra[id], info)
+end
+
+-- Dentro de cada huevo: la especie de la izquierda es la más común y la de la derecha la más rara
+-- y valiosa (produce más monedas). chance = probabilidad dentro de su huevo; mult = producción.
+local SPLIT = {
+	[1] = { { 1, 1 } },
+	[2] = { { 0.7, 1 }, { 0.3, 2 } },
+	[3] = { { 0.6, 1 }, { 0.3, 1.6 }, { 0.1, 3 } },
+	[4] = { { 0.5, 1 }, { 0.3, 1.5 }, { 0.15, 2.2 }, { 0.05, 4 } },
+}
 
 Rarities.byId = {} :: { [string]: Rarity }
 for _, r in Rarities.list do
@@ -69,7 +98,35 @@ function Rarities.speciesList(rarityId: string): { PetInfo }
 	for _, e in Rarities.extra[rarityId] or {} do
 		table.insert(list, e)
 	end
+	local split = SPLIT[#list] or SPLIT[4]
+	for i, e in list do
+		local s = split[i] or { 0, 1 }
+		e.chance = s[1]
+		e.mult = s[2]
+	end
 	return list
+end
+
+-- Datos de una especie por su clave ("Rare_2") en cualquier rareza
+local byKey: { [string]: PetInfo }? = nil
+function Rarities.species(key: string?): PetInfo?
+	if not key then return nil end
+	if not byKey then
+		local t = {}
+		for _, r in Rarities.list do
+			for _, e in Rarities.speciesList(r.id) do
+				t[e.key] = e
+			end
+		end
+		byKey = t
+	end
+	return (byKey :: any)[key]
+end
+
+-- Multiplicador de producción de una especie (1 si no se conoce)
+function Rarities.speciesMult(key: string?): number
+	local e = Rarities.species(key)
+	return if e and e.mult then e.mult else 1
 end
 function Rarities.pet(rarityId: string, key: string?): PetInfo
 	local list = Rarities.speciesList(rarityId)
@@ -81,7 +138,14 @@ end
 function Rarities.rollSpecies(rng: Random, rarityId: string): string
 	local list = Rarities.speciesList(rarityId)
 	if #list == 0 then return rarityId end
-	return list[rng:NextInteger(1, #list)].key
+	local pick = rng:NextNumber()
+	for _, e in list do
+		pick -= e.chance or 0
+		if pick <= 0 then
+			return e.key
+		end
+	end
+	return list[1].key
 end
 
 -- luck: multiplica el peso de las rarezas Rara (tier 3) y superiores; minTier: descarta las menores

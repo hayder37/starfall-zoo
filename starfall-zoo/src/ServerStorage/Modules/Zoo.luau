@@ -1037,7 +1037,7 @@ local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame, 
 			sp.Parent = sa
 		end
 		local mut = mutation and Economy.MUT_BY_ID[mutation]
-		label(body, string.format("%s%s\n%s/s", if mut then mut.name .. " " else "", info.creature, Economy.format(Economy.petCps(rarity.tier, mutation))),
+		label(body, string.format("%s%s\n%s/s", if mut then mut.name .. " " else "", info.creature, Economy.format(Economy.petCps(rarity.tier, mutation, info.key))),
 			if mut then mut.color else rarity.color, PET_HEIGHT * 0.75 + lift)
 		if mut then
 			local att = Instance.new("Attachment")

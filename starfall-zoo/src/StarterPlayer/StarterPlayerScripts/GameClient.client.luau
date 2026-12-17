@@ -73,7 +73,10 @@ local function oddsText(r: Rarities.Rarity, luck: number?): string
 		local s = string.format("%.2f", pct):gsub("%.?0+$", "")
 		return (s:gsub("%.", ",")) .. "%"
 	end
-	return "1 de " .. thousands(100 / pct)
+	-- redondeado a 2 cifras: 1 de 5.000.000 en vez de 1 de 5.000.001
+	local n = 100 / pct
+	local mag = 10 ^ math.max(0, math.floor(math.log10(n)) - 1)
+	return "1 de " .. thousands(math.floor(n / mag + 0.5) * mag)
 end
 
 -- ===== Interfaz =====
@@ -145,89 +148,239 @@ oddsButton.Text = "Probabilidades"
 corner(oddsButton, UDim.new(0, 10))
 oddsButton.Parent = gui
 
+-- ===== Panel de probabilidades: barras por rareza, suerte en vivo y "Prueba tu suerte" =====
+local ODDS_ACCENT = Color3.fromRGB(140, 90, 255)
 local oddsPanel = Instance.new("Frame")
 oddsPanel.Name = "OddsPanel"
 oddsPanel.AnchorPoint = Vector2.new(0, 0.5)
-oddsPanel.Position = UDim2.new(0, 185, 0.5, 0)
-oddsPanel.Size = UDim2.fromOffset(300, 0)
+oddsPanel.Position = UDim2.new(0, 210, 0.5, 0)
+oddsPanel.Size = UDim2.fromOffset(420, 0)
 oddsPanel.AutomaticSize = Enum.AutomaticSize.Y
-oddsPanel.BackgroundColor3 = PANEL
+oddsPanel.BackgroundColor3 = Color3.new(1, 1, 1)
 oddsPanel.Visible = false
-corner(oddsPanel, UDim.new(0, 14))
+corner(oddsPanel, UDim.new(0, 18))
+do
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.fromRGB(48, 40, 100), Color3.fromRGB(18, 15, 40))
+	g.Rotation = 90
+	g.Parent = oddsPanel
+	local st = Instance.new("UIStroke")
+	st.Color = ODDS_ACCENT
+	st.Thickness = 3
+	st.Parent = oddsPanel
+end
 local pad = Instance.new("UIPadding")
-pad.PaddingTop = UDim.new(0, 14)
+pad.PaddingTop = UDim.new(0, 10)
 pad.PaddingBottom = UDim.new(0, 14)
-pad.PaddingLeft = UDim.new(0, 16)
-pad.PaddingRight = UDim.new(0, 16)
+pad.PaddingLeft = UDim.new(0, 12)
+pad.PaddingRight = UDim.new(0, 12)
 pad.Parent = oddsPanel
 local list = Instance.new("UIListLayout")
-list.Padding = UDim.new(0, 6)
+list.Padding = UDim.new(0, 5)
 list.SortOrder = Enum.SortOrder.LayoutOrder
 list.Parent = oddsPanel
 oddsPanel.Parent = gui
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 26)
-title.BackgroundTransparency = 1
-title.Font = Enum.Font.GothamBlack
-title.TextSize = 18
-title.TextColor3 = TEXT
+local function txt(parent: Instance, text: string, size: number, color: Color3, font: Enum.Font?): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Font = font or Enum.Font.FredokaOne
+	l.TextSize = size
+	l.TextColor3 = color
+	l.Text = text
+	l.Parent = parent
+	return l
+end
+local function stroked(l: TextLabel, c: Color3?)
+	local s = Instance.new("UIStroke")
+	s.Color = c or Color3.fromRGB(15, 10, 30)
+	s.Thickness = 1.5
+	s.Parent = l
+end
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 58)
+header.BackgroundColor3 = ODDS_ACCENT
+header.LayoutOrder = 0
+corner(header, UDim.new(0, 14))
+do
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 170))
+	g.Rotation = 90
+	g.Parent = header
+end
+header.Parent = oddsPanel
+local title = txt(header, "🎲 Probabilidades", 24, Color3.new(1, 1, 1))
+title.Position = UDim2.fromOffset(14, 4)
+title.Size = UDim2.new(1, -150, 0, 30)
 title.TextXAlignment = Enum.TextXAlignment.Left
-title.Text = "Tus meteoritos"
-title.LayoutOrder = 0
-title.Parent = oddsPanel
+stroked(title, Color3.fromRGB(50, 25, 100))
+local subtitle = txt(header, "Qué rareza sale al romper un meteorito", 12, Color3.new(1, 1, 1), Enum.Font.GothamBold)
+subtitle.Position = UDim2.fromOffset(16, 34)
+subtitle.Size = UDim2.new(1, -150, 0, 16)
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+local luckChip = txt(header, "🍀 Suerte x1", 15, Color3.new(1, 1, 1))
+luckChip.AnchorPoint = Vector2.new(1, 0.5)
+luckChip.Position = UDim2.new(1, -10, 0.5, 0)
+luckChip.Size = UDim2.fromOffset(130, 30)
+luckChip.BackgroundTransparency = 0
+luckChip.BackgroundColor3 = Color3.fromRGB(40, 140, 80)
+corner(luckChip, UDim.new(1, 0))
+stroked(luckChip)
+
+type OddsRow = { frame: Frame, fill: Frame, value: TextLabel, up: TextLabel, rarity: Rarities.Rarity, stroke: UIStroke }
+local oddsRows: { OddsRow } = {}
+-- barra en escala logarítmica: 100% llena todo, 1 en 10 millones casi nada
+local function barFor(p: number): number
+	return math.clamp(1 + math.log10(math.max(p, 1e-8)) / 8, 0.035, 1)
+end
 
 for i, r in Rarities.list do
 	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, 0, 0, 22)
-	row.BackgroundTransparency = 1
+	row.Size = UDim2.new(1, 0, 0, 30)
+	row.BackgroundColor3 = r.color:Lerp(Color3.fromRGB(18, 14, 38), 0.82)
 	row.LayoutOrder = i
-	local dot = Instance.new("Frame")
-	dot.Size = UDim2.fromOffset(12, 12)
-	dot.Position = UDim2.new(0, 0, 0.5, -6)
-	dot.BackgroundColor3 = r.color
-	corner(dot, UDim.new(1, 0))
-	dot.Parent = row
-	local name = Instance.new("TextLabel")
-	name.Position = UDim2.fromOffset(20, 0)
-	name.Size = UDim2.new(0.55, -20, 1, 0)
-	name.BackgroundTransparency = 1
-	name.Font = Enum.Font.GothamMedium
-	name.TextSize = 16
-	name.TextColor3 = r.color
+	corner(row, UDim.new(0, 10))
+	local rst = Instance.new("UIStroke")
+	rst.Color = r.color
+	rst.Thickness = 1
+	rst.Transparency = 0.6
+	rst.Parent = row
+	local gem = Instance.new("Frame")
+	gem.AnchorPoint = Vector2.new(0, 0.5)
+	gem.Position = UDim2.new(0, 8, 0.5, 0)
+	gem.Size = UDim2.fromOffset(16, 16)
+	gem.Rotation = 45
+	gem.BackgroundColor3 = r.color
+	corner(gem, UDim.new(0, 4))
+	local gst = Instance.new("UIStroke")
+	gst.Color = Color3.new(1, 1, 1)
+	gst.Thickness = 1.5
+	gst.Transparency = 0.3
+	gst.Parent = gem
+	gem.Parent = row
+	local name = txt(row, r.name, 15, r.color:Lerp(Color3.new(1, 1, 1), 0.25))
+	name.Position = UDim2.fromOffset(32, 0)
+	name.Size = UDim2.new(0, 104, 1, 0)
 	name.TextXAlignment = Enum.TextXAlignment.Left
-	name.Text = r.name
-	name.Parent = row
-	local odds = Instance.new("TextLabel")
-	odds.AnchorPoint = Vector2.new(1, 0)
-	odds.Position = UDim2.fromScale(1, 0)
-	odds.Size = UDim2.new(0.45, 0, 1, 0)
-	odds.BackgroundTransparency = 1
-	odds.Font = Enum.Font.GothamMedium
-	odds.TextSize = 16
-	odds.TextColor3 = TEXT
-	odds.TextXAlignment = Enum.TextXAlignment.Right
-	odds.Text = oddsText(r)
-	odds.Parent = row
-	odds.Name = "Odds_" .. r.id
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	stroked(name)
+	local track = Instance.new("Frame")
+	track.AnchorPoint = Vector2.new(0, 0.5)
+	track.Position = UDim2.new(0, 140, 0.5, 0)
+	track.Size = UDim2.new(1, -250, 0, 12)
+	track.BackgroundColor3 = Color3.fromRGB(12, 10, 28)
+	corner(track, UDim.new(1, 0))
+	track.Parent = row
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = r.color
+	corner(fill, UDim.new(1, 0))
+	local fg = Instance.new("UIGradient")
+	fg.Color = ColorSequence.new(r.color:Lerp(Color3.new(1, 1, 1), 0.45), r.color)
+	fg.Rotation = 90
+	fg.Parent = fill
+	fill.Parent = track
+	local value = txt(row, "", 14, TEXT)
+	value.AnchorPoint = Vector2.new(1, 0)
+	value.Position = UDim2.new(1, -26, 0, 0)
+	value.Size = UDim2.fromOffset(84, 30)
+	value.TextXAlignment = Enum.TextXAlignment.Right
+	stroked(value)
+	local up = txt(row, "▲", 13, Color3.fromRGB(110, 255, 150))
+	up.AnchorPoint = Vector2.new(1, 0)
+	up.Position = UDim2.new(1, -6, 0, 0)
+	up.Size = UDim2.fromOffset(18, 30)
+	up.Visible = false
 	row.Parent = oddsPanel
+	table.insert(oddsRows, { frame = row, fill = fill, value = value, up = up, rarity = r, stroke = rst })
 end
 
-local function refreshOdds()
+-- Prueba tu suerte: tira un meteorito de mentira con tu suerte actual
+local tryRow = Instance.new("Frame")
+tryRow.Size = UDim2.new(1, 0, 0, 52)
+tryRow.BackgroundTransparency = 1
+tryRow.LayoutOrder = 100
+tryRow.Parent = oddsPanel
+local tryBtn = Instance.new("TextButton")
+tryBtn.Position = UDim2.fromOffset(0, 8)
+tryBtn.Size = UDim2.new(0.5, -4, 0, 44)
+tryBtn.BackgroundColor3 = Color3.fromRGB(255, 190, 60)
+tryBtn.TextColor3 = Color3.fromRGB(50, 30, 10)
+tryBtn.Font = Enum.Font.FredokaOne
+tryBtn.TextSize = 18
+tryBtn.Text = "🎲 ¡Prueba tu suerte!"
+corner(tryBtn, UDim.new(0, 12))
+tryBtn.Parent = tryRow
+local tryResult = txt(tryRow, "Tira un meteorito de prueba", 14, Color3.fromRGB(175, 168, 215), Enum.Font.GothamBold)
+tryResult.Position = UDim2.new(0.5, 6, 0, 8)
+tryResult.Size = UDim2.new(0.5, -6, 0, 44)
+tryResult.TextWrapped = true
+local rolling = false
+local tryRng = Random.new()
+
+local function refreshOdds(animate: boolean?)
 	local luck = (player:GetAttribute("Luck") :: number?) or 1
-	title.Text = if luck > 1.001 then string.format("Tus meteoritos (suerte x%.1f)", luck) else "Tus meteoritos"
-	for _, r in Rarities.list do
-		local l = oddsPanel:FindFirstChild("Odds_" .. r.id, true) :: TextLabel?
-		if l then
-			l.Text = oddsText(r, luck)
+	local odds = Rarities.odds(luck)
+	luckChip.Text = string.format("🍀 Suerte x%s", (string.format("%.1f", luck):gsub("%.0$", "")))
+	luckChip.BackgroundColor3 = if luck > 1.001 then Color3.fromRGB(40, 170, 90) else Color3.fromRGB(70, 60, 120)
+	for _, row in oddsRows do
+		local p = odds[row.rarity.id]
+		row.value.Text = oddsText(row.rarity, luck)
+		row.up.Visible = luck > 1.001 and row.rarity.tier >= 3
+		local target = UDim2.fromScale(barFor(p), 1)
+		if animate then
+			row.fill.Size = UDim2.fromScale(0, 1)
+			TweenService:Create(row.fill, TweenInfo.new(0.5 + row.rarity.tier * 0.04, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Size = target }):Play()
+		else
+			row.fill.Size = target
 		end
 	end
 end
-player:GetAttributeChangedSignal("Luck"):Connect(refreshOdds)
-refreshOdds()
+player:GetAttributeChangedSignal("Luck"):Connect(function()
+	refreshOdds(false)
+end)
+refreshOdds(false)
+
+tryBtn.Activated:Connect(function()
+	if rolling then return end
+	rolling = true
+	local luck = (player:GetAttribute("Luck") :: number?) or 1
+	local result = Rarities.roll(tryRng, luck)
+	-- la luz recorre las filas cada vez más lento hasta caer en el resultado
+	local target = table.find(Rarities.list, result) or 1
+	local base = 18 + tryRng:NextInteger(0, #oddsRows - 1)
+	local steps = base + (target - ((base - 1) % #oddsRows + 1)) % #oddsRows
+	for k = 1, steps do
+		local idx = (k - 1) % #oddsRows + 1
+		for j, row in oddsRows do
+			row.stroke.Transparency = if j == idx then 0 else 0.6
+			row.stroke.Thickness = if j == idx then 3 else 1
+		end
+		task.wait(0.03 + (k / steps) ^ 3 * 0.25)
+	end
+	for _, row in oddsRows do
+		row.stroke.Transparency = if row.rarity == result then 0 else 0.6
+		row.stroke.Thickness = if row.rarity == result then 3 else 1
+	end
+	tryResult.Text = "¡Te salió " .. result.name .. "!"
+	tryResult.TextColor3 = result.color:Lerp(Color3.new(1, 1, 1), 0.3)
+	local hit = oddsRows[target]
+	if hit then
+		local sc = Instance.new("UIScale")
+		sc.Scale = 1.08
+		sc.Parent = hit.frame
+		TweenService:Create(sc, TweenInfo.new(0.5, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		task.delay(0.6, function() sc:Destroy() end)
+	end
+	rolling = false
+end)
 
 oddsButton.Activated:Connect(function()
 	oddsPanel.Visible = not oddsPanel.Visible
+	if oddsPanel.Visible then
+		refreshOdds(true)
+	end
 end)
 
 gui.Parent = player:WaitForChild("PlayerGui")

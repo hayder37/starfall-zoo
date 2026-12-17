@@ -1028,10 +1028,10 @@ dDesc.TextYAlignment = Enum.TextYAlignment.Top
 dDesc.TextWrapped = true
 
 local statRows: { TextLabel } = {}
-for i, title in { "Produce", "Probabilidad", "Tienes" } do
+for i, title in { "Produce", "Meteorito", "En su huevo", "Tienes" } do
 	local row = Instance.new("Frame")
-	row.Position = UDim2.new(0, 12, 0, 350 + (i - 1) * 36)
-	row.Size = UDim2.new(1, -24, 0, 30)
+	row.Position = UDim2.new(0, 12, 0, 348 + (i - 1) * 33)
+	row.Size = UDim2.new(1, -24, 0, 28)
 	row.BackgroundColor3 = Color3.fromRGB(26, 22, 54)
 	corner(row, 10)
 	row.Parent = detail
@@ -1194,9 +1194,16 @@ local function selectCard(c: Card)
 	dName.TextColor3 = if c.discovered then r.color:Lerp(WHITE, 0.35) else MUTED
 	dSpecies.Text = if c.discovered then c.info.species else "Especie desconocida"
 	dDesc.Text = if c.discovered then c.info.desc else ("Todavía no la descubres. Rompe meteoritos de rareza " .. r.name .. " y haz nacer sus huevos para encontrarla.")
-	statRows[1].Text = "★ " .. short(Eco.CPS[r.tier] or 0) .. "/s"
+	statRows[1].Text = "★ " .. short(Eco.petCps(r.tier, nil, c.info.key)) .. "/s"
 	statRows[2].Text = oddsText(r)
-	statRows[3].Text = if c.n > 0 then "x" .. c.n else "—"
+	local list = Rarities.speciesList(r.id)
+	local pos = 1
+	for k, e in list do
+		if e.key == c.info.key then pos = k end
+	end
+	statRows[3].Text = string.format("%d%%  %s", math.floor((c.info.chance or 1) * 100 + 0.5), string.rep("◆", pos) .. string.rep("◇", #list - pos))
+	statRows[3].TextColor3 = if pos == #list and #list > 1 then GOLD else TEXT
+	statRows[4].Text = if c.n > 0 then "x" .. c.n else "—"
 end
 
 for i, r in Rarities.list do
@@ -1241,7 +1248,8 @@ for i, r in Rarities.list do
 		b.Text = ""
 		b.AutoButtonColor = false
 		b.LayoutOrder = j
-		b.Size = UDim2.new(0.5, -6, 0, 160)
+		local nSp = #Rarities.speciesList(r.id)
+		b.Size = UDim2.new(1 / nSp, -math.ceil(12 * (nSp - 1) / nSp), 0, 160)
 		b.BackgroundColor3 = r.color:Lerp(BG, 0.72)
 		corner(b, 14)
 		gradient(b, Color3.new(1, 1, 1), Color3.fromRGB(120, 110, 160), 90)
@@ -1280,6 +1288,13 @@ for i, r in Rarities.list do
 		cnt.Size = UDim2.fromOffset(50, 18)
 		cnt.TextXAlignment = Enum.TextXAlignment.Right
 		outline(cnt, Color3.fromRGB(15, 12, 30), 1.6)
+		local chance = label(b, string.format("%d%%", math.floor((info.chance or 1) * 100 + 0.5)), 13, if j == #Rarities.speciesList(r.id) and j > 1 then GOLD else Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		chance.BackgroundTransparency = 0
+		chance.BackgroundColor3 = r.color:Lerp(Color3.new(0, 0, 0), 0.45)
+		chance.Position = UDim2.fromOffset(8, 6)
+		chance.Size = UDim2.fromOffset(44, 18)
+		chance.ZIndex = 3
+		corner(chance, 9)
 		local lock = label(b, "🔒", 26, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
 		lock.AnchorPoint = Vector2.new(0.5, 0.5)
 		lock.Position = UDim2.fromScale(0.5, 0.42)

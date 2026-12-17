@@ -1,0 +1,1652 @@
+--[==[
+--!strict
+-- Interfaz del juego: monedas, metas, oleadas, zoológico, mejoras, regalos, avisos y mira.
+-- Pensada primero para móvil: botones grandes, acción principal abajo a la derecha.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local Rarities = require(ReplicatedStorage.Shared.Rarities)
+local hintEvent = Instance.new("BindableEvent")
+hintEvent.Name = "HudHint"
+local Eco = require(ReplicatedStorage.Shared.Economy)
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local stateRemote = remotes:WaitForChild("State") :: RemoteEvent
+local actionRemote = remotes:WaitForChild("Action") :: RemoteEvent
+local notifyRemote = remotes:WaitForChild("Notify") :: RemoteEvent
+
+-- Paleta (4 colores + rareza): fondo oscuro, texto claro, dorado para recompensas, verde para confirmar
+local BG = Color3.fromRGB(24, 20, 48)
+local BG2 = Color3.fromRGB(38, 32, 72)
+local TEXT = Color3.fromRGB(240, 236, 255)
+local MUTED = Color3.fromRGB(175, 168, 215)
+local GOLD = Color3.fromRGB(255, 200, 80)
+local GREEN = Color3.fromRGB(90, 220, 130)
+local RED = Color3.fromRGB(255, 95, 95)
+
+local state: any = nil
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Hud"
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling -- cada panel tapa por completo a los de atrás
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 5
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local openEvent = Instance.new("BindableEvent")
+openEvent.Name = "HudOpen"
+openEvent.Parent = player.PlayerGui
+
+local function corner(p: Instance, r: number?)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 12)
+	c.Parent = p
+end
+local function stroke(p: Instance, color: Color3, th: number?)
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = th or 2
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = p
+	return s
+end
+local function label(parent: Instance, text: string, size: number, color: Color3?, font: Enum.Font?): TextLabel
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextSize = size
+	l.TextColor3 = color or TEXT
+	l.Font = font or Enum.Font.GothamBold
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = parent
+	return l
+end
+local function button(parent: Instance, text: string, color: Color3, textColor: Color3?): TextButton
+	local b = Instance.new("TextButton")
+	b.BackgroundColor3 = color
+	b.Text = text
+	b.TextColor3 = textColor or Color3.fromRGB(25, 20, 40)
+	b.Font = Enum.Font.GothamBlack
+	b.TextSize = 15
+	b.AutoButtonColor = true
+	corner(b, 10)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190))
+	g.Rotation = 90
+	g.Parent = b
+	local bs = Instance.new("UIStroke")
+	bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bs.Thickness = 2
+	bs.Color = color:Lerp(Color3.new(1, 1, 1), 0.3)
+	bs.Transparency = 0.2
+	bs.Parent = b
+	b:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+		bs.Color = b.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.3)
+	end)
+	b.Font = Enum.Font.FredokaOne
+	b.Parent = parent
+	return b
+end
+local function act(msg: { [string]: any })
+	actionRemote:FireServer(msg)
+end
+local function mmss(sec: number): string
+	sec = math.max(0, math.floor(sec))
+	return string.format("%d:%02d", sec // 60, sec % 60)
+end
+
+-- ===== Monedas (arriba a la izquierda) =====
+local coinPill = Instance.new("Frame")
+coinPill.Position = UDim2.fromOffset(16, 58)
+coinPill.Size = UDim2.fromOffset(230, 58)
+coinPill.BackgroundColor3 = BG
+coinPill.BackgroundTransparency = 0.1
+corner(coinPill, 16)
+stroke(coinPill, GOLD, 2)
+coinPill.Parent = gui
+local coinIcon = Instance.new("TextLabel")
+coinIcon.Position = UDim2.fromOffset(8, 8)
+coinIcon.Size = UDim2.fromOffset(42, 42)
+coinIcon.BackgroundColor3 = GOLD
+coinIcon.Text = "★"
+coinIcon.TextColor3 = Color3.fromRGB(120, 70, 10)
+coinIcon.Font = Enum.Font.GothamBlack
+coinIcon.TextSize = 26
+corner(coinIcon, 21)
+coinIcon.Parent = coinPill
+local coinText = label(coinPill, "0", 24, TEXT, Enum.Font.GothamBlack)
+coinText.Position = UDim2.fromOffset(58, 6)
+coinText.Size = UDim2.fromOffset(165, 28)
+local cpsText = label(coinPill, "+0/s", 14, GOLD, Enum.Font.GothamBold)
+cpsText.Position = UDim2.fromOffset(58, 32)
+cpsText.Size = UDim2.fromOffset(165, 18)
+local coinScale = Instance.new("UIScale")
+coinScale.Parent = coinPill
+
+local shownCoins = 0
+local targetCoins = 0
+local function coinsValue(): IntValue?
+	local ls = player:FindFirstChild("leaderstats")
+	return ls and ls:FindFirstChild("Monedas") :: IntValue?
+end
+
+-- chips debajo de las monedas: oleada y suerte
+local chips = Instance.new("Frame")
+chips.Position = UDim2.fromOffset(16, 122)
+chips.Size = UDim2.fromOffset(230, 30)
+chips.BackgroundTransparency = 1
+chips.Parent = gui
+local chipLayout = Instance.new("UIListLayout")
+chipLayout.FillDirection = Enum.FillDirection.Horizontal
+chipLayout.Padding = UDim.new(0, 6)
+chipLayout.Parent = chips
+local function chip(text: string, color: Color3): TextLabel
+	local c = Instance.new("TextLabel")
+	c.AutomaticSize = Enum.AutomaticSize.X
+	c.Size = UDim2.fromOffset(0, 28)
+	c.BackgroundColor3 = BG
+	c.BackgroundTransparency = 0.15
+	c.TextColor3 = color
+	c.Font = Enum.Font.GothamBold
+	c.TextSize = 13
+	c.Text = text
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 10)
+	pad.PaddingRight = UDim.new(0, 10)
+	pad.Parent = c
+	corner(c, 14)
+	c.Parent = chips
+	return c
+end
+local waveChip = chip("Oleada 5:00", MUTED)
+local luckChip = chip("Suerte x2", GREEN)
+luckChip.Visible = false
+
+-- ===== Barra de meta (arriba al centro) =====
+local goal = Instance.new("Frame")
+goal.AnchorPoint = Vector2.new(0.5, 0)
+goal.Position = UDim2.new(0.5, 0, 0, 8)
+goal.Size = UDim2.fromOffset(300, 32)
+goal.BackgroundColor3 = BG
+goal.BackgroundTransparency = 0.1
+corner(goal, 14)
+stroke(goal, Color3.fromRGB(110, 90, 200), 2)
+goal.Parent = gui
+local goalText = label(goal, "", 11, TEXT, Enum.Font.GothamBold)
+goalText.Position = UDim2.fromOffset(10, 3)
+goalText.Size = UDim2.new(1, -20, 0, 14)
+goalText.TextXAlignment = Enum.TextXAlignment.Center
+local goalBack = Instance.new("Frame")
+goalBack.Position = UDim2.new(0, 12, 0, 20)
+goalBack.Size = UDim2.new(1, -24, 0, 6)
+goalBack.BackgroundColor3 = BG2
+corner(goalBack, 5)
+goalBack.Parent = goal
+local goalFill = Instance.new("Frame")
+goalFill.Size = UDim2.fromScale(0, 1)
+goalFill.BackgroundColor3 = GOLD
+corner(goalFill, 5)
+goalFill.Parent = goalBack
+
+-- ===== Aviso del meteorito gigante =====
+local giant = Instance.new("TextLabel")
+giant.AnchorPoint = Vector2.new(0.5, 0)
+giant.Position = UDim2.new(0.5, 0, 0, 66)
+giant.Size = UDim2.fromOffset(420, 40)
+giant.BackgroundColor3 = Color3.fromRGB(120, 30, 40)
+giant.TextColor3 = Color3.fromRGB(255, 230, 180)
+giant.Font = Enum.Font.GothamBlack
+giant.TextSize = 18
+giant.Visible = false
+corner(giant, 12)
+stroke(giant, Color3.fromRGB(255, 140, 80), 2)
+giant.Parent = gui
+
+-- ===== Riel izquierdo (debajo de Probabilidades, Índice y Mascotas) =====
+local function railButton(text: string, offset: number): TextButton
+	local b = Instance.new("TextButton")
+	b.AnchorPoint = Vector2.new(0, 0.5)
+	b.Position = UDim2.new(0, 20, 0.5, offset)
+	b.Size = UDim2.fromOffset(150, 44)
+	b.BackgroundColor3 = Color3.fromRGB(30, 26, 58)
+	b.TextColor3 = TEXT
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 16
+	b.Text = text
+	corner(b, 10)
+	b.Parent = gui
+	return b
+end
+local upgradesBtn = railButton("Mejoras", 162)
+local giftsBtn = railButton("Regalos", 216)
+local zooBtn = railButton("Mi corral", 270)
+local marketBtn = railButton("Mercado", 324)
+marketBtn.BackgroundColor3 = Color3.fromRGB(120, 85, 20)
+marketBtn.Activated:Connect(function()
+	act({ a = "tp", where = "hub" })
+	task.delay(0.3, function()
+		local p = gui:FindFirstChild("marketPanel")
+		if not (p and p.Visible) then
+			openEvent:Fire("market")
+		end
+	end)
+end)
+local giantGo = Instance.new("TextButton")
+giantGo.AnchorPoint = Vector2.new(0, 0)
+giantGo.Position = UDim2.new(0.5, 216, 0, 66)
+giantGo.Size = UDim2.fromOffset(110, 40)
+giantGo.BackgroundColor3 = Color3.fromRGB(255, 140, 80)
+giantGo.TextColor3 = Color3.fromRGB(50, 15, 10)
+giantGo.Font = Enum.Font.GothamBlack
+giantGo.TextSize = 16
+giantGo.Text = "¡IR!"
+giantGo.Visible = false
+corner(giantGo, 12)
+giantGo.Parent = gui
+giantGo.Activated:Connect(function()
+	act({ a = "tp", where = "giant" })
+end)
+zooBtn.BackgroundColor3 = Color3.fromRGB(70, 50, 140)
+local giftBadge = Instance.new("TextLabel")
+giftBadge.AnchorPoint = Vector2.new(0.5, 0.5)
+giftBadge.Position = UDim2.new(1, -4, 0, 4)
+giftBadge.Size = UDim2.fromOffset(24, 24)
+giftBadge.BackgroundColor3 = GREEN
+giftBadge.Text = "!"
+giftBadge.TextColor3 = Color3.fromRGB(20, 40, 25)
+giftBadge.Font = Enum.Font.GothamBlack
+giftBadge.TextSize = 15
+giftBadge.Visible = false
+corner(giftBadge, 12)
+giftBadge.Parent = giftsBtn
+
+local keysHint = label(gui, "Alt: cursor   M: mascotas   U: mejoras   G: regalos   Z: tu corral   Rueda: acercar o alejar", 12, MUTED)
+keysHint.AnchorPoint = Vector2.new(0, 1)
+keysHint.Position = UDim2.new(0, 20, 1, -44)
+keysHint.Size = UDim2.fromOffset(600, 16)
+keysHint.Visible = not UserInputService.TouchEnabled
+local noSaveText = label(gui, "", 12, RED)
+noSaveText.AnchorPoint = Vector2.new(0, 1)
+noSaveText.Position = UDim2.new(0, 20, 1, -26)
+noSaveText.Size = UDim2.fromOffset(600, 16)
+
+-- ===== Panel genérico =====
+local cursorButton = Instance.new("TextButton") -- Modal: libera el mouse en primera persona
+cursorButton.Size = UDim2.fromOffset(1, 1)
+cursorButton.BackgroundTransparency = 1
+cursorButton.Text = ""
+cursorButton.Modal = true
+cursorButton.Visible = false
+cursorButton.Parent = gui
+local cursorHeld = false
+
+type Panel = { frame: Frame, body: ScrollingFrame, title: TextLabel, sub: TextLabel, footer: Frame }
+local panels: { [string]: Panel } = {}
+local openName: string? = nil
+local renderers: { [string]: () -> () } = {}
+
+local PANEL_ACCENT: { [string]: Color3 } = {
+	armory = Color3.fromRGB(255, 110, 70),
+	market = Color3.fromRGB(240, 170, 40),
+	pets = Color3.fromRGB(60, 190, 110),
+	upgrades = Color3.fromRGB(255, 140, 50),
+	gifts = Color3.fromRGB(255, 85, 160),
+}
+local function makePanel(name: string, titleText: string): Panel
+	local f = Instance.new("Frame")
+	f.Name = name .. "Panel"
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(0.5, 0.53)
+	f.Size = UDim2.new(0, 620, 0.72, 0)
+	f.BackgroundColor3 = BG
+	f.Visible = false
+	corner(f, 18)
+	stroke(f, Color3.fromRGB(110, 90, 200), 2)
+	local size = Instance.new("UISizeConstraint")
+	size.MaxSize = Vector2.new(620, 560)
+	size.MinSize = Vector2.new(320, 300)
+	size.Parent = f
+	f.Parent = gui
+	local accent = PANEL_ACCENT[name] or Color3.fromRGB(140, 110, 255)
+	f.BackgroundColor3 = Color3.new(1, 1, 1)
+	local fg = Instance.new("UIGradient")
+	fg.Color = ColorSequence.new(Color3.fromRGB(48, 40, 100), Color3.fromRGB(18, 15, 40))
+	fg.Rotation = 90
+	fg.Parent = f
+	local fs = f:FindFirstChildOfClass("UIStroke")
+	if fs then
+		fs.Color = accent
+		fs.Thickness = 3
+	end
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Position = UDim2.fromOffset(8, 8)
+	header.Size = UDim2.new(1, -16, 0, 62)
+	header.BackgroundColor3 = accent
+	corner(header, 14)
+	header.Parent = f
+	local hg = Instance.new("UIGradient")
+	hg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 170))
+	hg.Rotation = 90
+	hg.Parent = header
+	local shine = Instance.new("Frame")
+	shine.Position = UDim2.fromOffset(12, 5)
+	shine.Size = UDim2.new(1, -24, 0, 3)
+	shine.BackgroundColor3 = Color3.new(1, 1, 1)
+	shine.BackgroundTransparency = 0.55
+	shine.BorderSizePixel = 0
+	corner(shine, 2)
+	shine.Parent = header
+	for k = 1, 7 do
+		local st = Instance.new("Frame")
+		local sz = 2 + (k % 3)
+		st.AnchorPoint = Vector2.new(0.5, 0.5)
+		st.Position = UDim2.new(0.55 + k * 0.045, 0, 0.25 + ((k * 37) % 50) / 100, 0)
+		st.Size = UDim2.fromOffset(sz, sz)
+		st.BackgroundColor3 = Color3.new(1, 1, 1)
+		st.BackgroundTransparency = 0.3 + (k % 3) * 0.15
+		st.BorderSizePixel = 0
+		corner(st, 3)
+		st.Parent = header
+	end
+	local title = label(f, titleText, 28, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	title.Position = UDim2.fromOffset(24, 12)
+	title.ZIndex = 2
+	local tstroke = Instance.new("UIStroke")
+	tstroke.Color = accent:Lerp(Color3.new(0, 0, 0), 0.65)
+	tstroke.Thickness = 2.5
+	tstroke.Parent = title
+	title.Size = UDim2.new(1, -90, 0, 32)
+	local sub = label(f, "", 14, Color3.fromRGB(255, 255, 255))
+	sub.TextTransparency = 0.12
+	sub.Position = UDim2.fromOffset(24, 44)
+	sub.ZIndex = 2
+	sub.Size = UDim2.new(1, -90, 0, 20)
+	local close = button(f, "X", Color3.fromRGB(235, 70, 95), Color3.new(1, 1, 1))
+	close.AnchorPoint = Vector2.new(1, 0)
+	close.Position = UDim2.new(1, -18, 0, 18)
+	close.ZIndex = 3
+	corner(close, 21)
+	close.Size = UDim2.fromOffset(42, 42)
+	close.TextSize = 18
+	close.Activated:Connect(function()
+		f.Visible = false
+		openName = nil
+	end)
+	local footer = Instance.new("Frame")
+	footer.AnchorPoint = Vector2.new(0, 1)
+	footer.Position = UDim2.new(0, 22, 1, -14)
+	footer.Size = UDim2.new(1, -44, 0, 44)
+	footer.BackgroundTransparency = 1
+	footer.Parent = f
+	local fl = Instance.new("UIListLayout")
+	fl.FillDirection = Enum.FillDirection.Horizontal
+	fl.Padding = UDim.new(0, 8)
+	fl.Parent = footer
+	local body = Instance.new("ScrollingFrame")
+	body.Position = UDim2.fromOffset(22, 76)
+	body.Size = UDim2.new(1, -44, 1, -140)
+	body.BackgroundTransparency = 1
+	body.BorderSizePixel = 0
+	body.ScrollBarThickness = 6
+	body.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	body.CanvasSize = UDim2.new()
+	body.Parent = f
+	local p = { frame = f, body = body, title = title, sub = sub, footer = footer }
+	panels[name] = p
+	return p
+end
+
+local function openPanel(name: string)
+	for n, p in panels do
+		p.frame.Visible = (n == name) and openName ~= name
+	end
+	openName = if openName == name then nil else name
+	if openName and renderers[openName] then
+		renderers[openName]()
+	end
+end
+openEvent.Event:Connect(function(name: string)
+	openPanel(name)
+end)
+
+-- ===== Modelos 3D en la interfaz (huevos y mascotas que giran) =====
+local assetsFolder = ReplicatedStorage:WaitForChild("Assets")
+local spinners: { { m: Model, vp: ViewportFrame, seed: number } } = {}
+RunService.RenderStepped:Connect(function()
+	local t = os.clock()
+	for i = #spinners, 1, -1 do
+		local s = spinners[i]
+		if not s.vp.Parent then
+			table.remove(spinners, i)
+		elseif s.vp.Visible and openName ~= nil then
+			s.m:PivotTo(CFrame.Angles(0, t * 1.1 + s.seed, 0))
+		end
+	end
+end)
+local function modelViewport(parent: Instance, model: Model, zoom: number?, static: boolean?): ViewportFrame
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.fromScale(1, 1)
+	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(185, 180, 215)
+	vp.LightColor = Color3.new(1, 1, 1)
+	vp.LightDirection = Vector3.new(-0.5, -1, -0.6)
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 28
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	local cf, size = model:GetBoundingBox()
+	model.WorldPivot = cf
+	model:PivotTo(CFrame.Angles(0, -0.6, 0))
+	model.Parent = vp
+	local r = size.Magnitude
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, r * 0.2, r * 1.75 * (zoom or 1)), Vector3.zero)
+	vp.Parent = parent
+	if not static then
+		table.insert(spinners, { m = model, vp = vp, seed = math.random() * 6 })
+	end
+	return vp
+end
+local function eggModel(rarityId: string): Model?
+	local eggs = assetsFolder:FindFirstChild("Eggs")
+	local src = eggs and eggs:FindFirstChild(rarityId)
+	if not (src and src:IsA("BasePart")) then
+		return nil
+	end
+	local m = Instance.new("Model")
+	local c = src:Clone()
+	c.Anchored = true
+	c.Parent = m
+	return m
+end
+local function petModel(key: string): Model?
+	local rigs = assetsFolder:FindFirstChild("PetRigs")
+	local rig = rigs and rigs:FindFirstChild(key)
+	if not rig then
+		return nil
+	end
+	local m = Instance.new("Model")
+	for _, p in rig:GetChildren() do
+		if p:IsA("BasePart") then
+			local rest = p:GetAttribute("Rest")
+			local rs = p:GetAttribute("RestSize")
+			local c = p:Clone()
+			for _, x in c:GetChildren() do
+				if not x:IsA("SurfaceAppearance") and not x:IsA("Decal") then
+					x:Destroy()
+				end
+			end
+			c.Anchored = true
+			if typeof(rest) == "CFrame" then c.CFrame = rest end
+			if typeof(rs) == "Vector3" then c.Size = rs end
+			if p:GetAttribute("Hidden") then c.Transparency = 1 end
+			c.Parent = m
+		end
+	end
+	return m
+end
+-- vitrina: fondo del color de la rareza, brillo detrás y el modelo girando
+local function showcase(card: Instance, color: Color3, model: Model?, height: number, zoom: number?, static: boolean?): Frame
+	local stage = Instance.new("Frame")
+	stage.Position = UDim2.fromOffset(8, 8)
+	stage.Size = UDim2.new(1, -16, 0, height)
+	stage.BackgroundColor3 = color:Lerp(Color3.new(0, 0, 0), 0.55)
+	corner(stage, 10)
+	stage.Parent = card
+	local sg = Instance.new("UIGradient")
+	sg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(90, 80, 130))
+	sg.Rotation = 90
+	sg.Parent = stage
+	local glow = Instance.new("Frame")
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.Position = UDim2.fromScale(0.5, 0.55)
+	glow.Size = UDim2.fromScale(0.8, 0.8)
+	glow.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	glow.BackgroundColor3 = color
+	glow.BackgroundTransparency = 0.6
+	corner(glow, 999)
+	glow.Parent = stage
+	if model then
+		modelViewport(stage, model, zoom, static)
+	end
+	return stage
+end
+
+-- ===== Mascotas =====
+local petsPanel = makePanel("pets", "Tus mascotas")
+do
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromOffset(176, 200)
+	grid.CellPadding = UDim2.fromOffset(10, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = petsPanel.body
+end
+local bestBtn = button(petsPanel.footer, "Colocar las mejores", GREEN)
+bestBtn.Size = UDim2.fromOffset(170, 44)
+local sellStoredBtn = button(petsPanel.footer, "Vender guardadas", GOLD)
+sellStoredBtn.Size = UDim2.fromOffset(190, 44)
+local slotBtn = button(petsPanel.footer, "Agrandar corral", Color3.fromRGB(150, 120, 255))
+slotBtn.Size = UDim2.fromOffset(170, 44)
+bestBtn.Activated:Connect(function() act({ a = "autoPlace" }) end)
+local sellArmed = 0
+sellStoredBtn.Activated:Connect(function()
+	if os.clock() - sellArmed < 2.5 then
+		act({ a = "sellStored" })
+		sellArmed = 0
+	else
+		sellArmed = os.clock()
+		sellStoredBtn.Text = "¿Seguro? Toca otra vez"
+		task.delay(2.5, function()
+			if renderers.pets then renderers.pets() end
+		end)
+	end
+end)
+slotBtn.Activated:Connect(function() act({ a = "dome" }) end)
+
+local function petSort(a: any, b: any): boolean
+	if a.placed ~= b.placed then
+		return a.placed
+	end
+	local ra, rb = Rarities.byId[a.r], Rarities.byId[b.r]
+	return Eco.petCps(ra.tier, a.m, a.sp) > Eco.petCps(rb.tier, b.m, b.sp)
+end
+
+local armedSell: { [string]: number } = {}
+renderers.pets = function()
+	if not state then return end
+	local body = petsPanel.body
+	for _, c in body:GetChildren() do
+		if c:IsA("Frame") then c:Destroy() end
+	end
+	local placed, storedValue, eggs = 0, 0, 0
+	for _, pet in state.pets do
+		if pet.placed then
+			placed += 1
+		elseif not pet.egg then
+			local r = Rarities.byId[pet.r]
+			storedValue += Eco.petCps(r.tier, pet.m) * Eco.SELL_FACTOR
+		end
+		if pet.egg then
+			eggs += 1
+		end
+	end
+	local inCorral = 0
+	for _, pet in state.pets do
+		if pet.slot then inCorral += 1 end
+	end
+	petsPanel.sub.Text = string.format("Corral %d/%d  •  Mochila %d/%d (tecla ` o |)  •  %s/s", inCorral, state.slots, state.bag or 0, state.bagCap or 8, Eco.format(state.cps))
+	sellStoredBtn.Text = if storedValue > 0 then "Vender guardadas +" .. Eco.format(storedValue) else "Vender guardadas"
+	local nextDome = Eco.DOME[state.dome + 1]
+	slotBtn.Text = if nextDome then "Corral nv." .. (state.dome + 1) .. "  ★" .. Eco.format(nextDome.cost) else "Corral al máximo"
+	local list = table.clone(state.pets)
+	table.sort(list, function(a, b)
+		if a.placed ~= b.placed then return a.placed end
+		if a.egg ~= b.egg then return a.egg end
+		local ra, rb = Rarities.byId[a.r], Rarities.byId[b.r]
+		return ra.tier > rb.tier
+	end)
+	if #list == 0 then
+		local f = Instance.new("Frame")
+		f.BackgroundTransparency = 1
+		f.Parent = body
+		local l = label(f, "Aún no tienes huevos.\n¡Rompe un meteorito!", 16, MUTED)
+		l.Size = UDim2.fromScale(1, 1)
+	end
+	local serverNow = workspace:GetServerTimeNow()
+	for i, pet in list do
+		local r = Rarities.byId[pet.r]
+		local mut = pet.m and Eco.MUT_BY_ID[pet.m]
+		local card = Instance.new("Frame")
+		card.LayoutOrder = i
+		card.BackgroundColor3 = if pet.egg then Color3.fromRGB(46, 36, 78) else BG2
+		corner(card, 12)
+		stroke(card, if mut then mut.color else r.color, if pet.placed then 3 else 1.5)
+		card.Parent = body
+		if i <= 60 then
+			showcase(card, if mut then mut.color else r.color, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 58, if pet.egg then 0.8 else 0.62, i > 18)
+		end
+		local title = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. (pet.name or r.creature)
+		local name = label(card, title, 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
+		name.Position = UDim2.fromOffset(10, 72)
+		name.Size = UDim2.new(1, -20, 0, 18)
+		name.TextTruncate = Enum.TextTruncate.AtEnd
+		local infoText
+		if pet.egg then
+			infoText = "Nace en " .. Eco.INCUBATE[r.tier] .. " s en una incubadora"
+		else
+			infoText = r.name .. "  •  " .. Eco.format(Eco.petCps(r.tier, pet.m)) .. "/s"
+		end
+		local info = label(card, infoText, 13, MUTED)
+		info.Position = UDim2.fromOffset(10, 92)
+		info.Size = UDim2.new(1, -20, 0, 16)
+		local whereText, whereColor
+		if pet.hatching then
+			whereText, whereColor = "¡Naciendo!", GOLD
+		elseif pet.egg and pet.placed then
+			whereText, whereColor = "Incubando: " .. mmss((pet.hatchAt or serverNow) - serverNow), GOLD
+		elseif pet.egg then
+			whereText, whereColor = if pet.left then "En la mochila (pausado " .. mmss(pet.left) .. ")" else "En la mochila", MUTED
+		else
+			whereText, whereColor = if pet.placed then "En el corral" else "En la mochila", if pet.placed then GREEN else MUTED
+		end
+		local where = label(card, whereText, 13, whereColor)
+		where.Position = UDim2.fromOffset(10, 110)
+		where.Size = UDim2.new(1, -20, 0, 16)
+		if pet.hatching then
+			continue
+		end
+		local toggle = button(card, if pet.placed then "Quitar" else (if pet.egg then "Incubar" else "Colocar"), if pet.placed then BG else GREEN, if pet.placed then TEXT else nil)
+		toggle.Position = UDim2.fromOffset(10, 142)
+		toggle.Size = UDim2.new(0.5, -14, 0, 40)
+		toggle.Activated:Connect(function()
+			act({ a = if pet.placed then "store" else "place", id = pet.id })
+		end)
+		local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m) * Eco.SELL_FACTOR
+		local sell = button(card, "Vender\n★" .. Eco.format(value), GOLD)
+		sell.Position = UDim2.new(0.5, 4, 0, 142)
+		sell.Size = UDim2.new(0.5, -14, 0, 40)
+		sell.TextSize = 12
+		sell.Activated:Connect(function()
+			if armedSell[pet.id] and os.clock() - armedSell[pet.id] < 2.5 then
+				act({ a = "sell", id = pet.id })
+			else
+				armedSell[pet.id] = os.clock()
+				sell.Text = "¿Seguro?"
+			end
+		end)
+	end
+end
+
+-- ===== Mercado =====
+local marketPanel = makePanel("market", "Tienda de Huevos")
+do
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.fromOffset(186, 238)
+	grid.CellPadding = UDim2.fromOffset(10, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = marketPanel.body
+end
+local marketTab = "buy"
+local buyTab = button(marketPanel.footer, "Comprar", GOLD)
+buyTab.Size = UDim2.fromOffset(170, 44)
+local sellTab = button(marketPanel.footer, "Vender", BG2, TEXT)
+sellTab.Size = UDim2.fromOffset(170, 44)
+buyTab.Activated:Connect(function()
+	marketTab = "buy"
+	if renderers.market then renderers.market() end
+end)
+sellTab.Activated:Connect(function()
+	marketTab = "sell"
+	if renderers.market then renderers.market() end
+end)
+renderers.market = function()
+	if not state then return end
+	local body = marketPanel.body
+	for _, c in body:GetChildren() do
+		if c:IsA("Frame") then c:Destroy() end
+	end
+	buyTab.BackgroundColor3 = if marketTab == "buy" then GOLD else BG2
+	buyTab.TextColor3 = if marketTab == "buy" then Color3.fromRGB(40, 30, 10) else TEXT
+	sellTab.BackgroundColor3 = if marketTab == "sell" then GOLD else BG2
+	sellTab.TextColor3 = if marketTab == "sell" then Color3.fromRGB(40, 30, 10) else TEXT
+	local coins = coinsValue()
+	if marketTab == "buy" then
+		for i, o in state.market or {} do
+			local r = Rarities.byId[o.r]
+			local mut = o.m and Eco.MUT_BY_ID[o.m]
+			local card = Instance.new("Frame")
+			card.LayoutOrder = i
+			card.BackgroundColor3 = if o.kind == "egg" then Color3.fromRGB(46, 36, 78) else BG2
+			corner(card, 12)
+			stroke(card, if mut then mut.color else r.color, 2)
+			card.Parent = body
+			local stage = showcase(card, r.color, if o.kind == "egg" then eggModel(r.id) else petModel(r.id), 120, 1.1, false)
+			local ribbon = label(stage, string.upper(r.name), 11, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+			ribbon.BackgroundTransparency = 0
+			ribbon.BackgroundColor3 = r.color:Lerp(Color3.new(0, 0, 0), 0.25)
+			ribbon.Position = UDim2.fromOffset(6, 6)
+			ribbon.AutomaticSize = Enum.AutomaticSize.X
+			ribbon.Size = UDim2.fromOffset(0, 18)
+			corner(ribbon, 9)
+			local pad = Instance.new("UIPadding")
+			pad.PaddingLeft = UDim.new(0, 8)
+			pad.PaddingRight = UDim.new(0, 8)
+			pad.Parent = ribbon
+			local stockL = label(stage, if o.stock > 0 then "x" .. o.stock else "AGOTADO", 12, if o.stock > 0 then Color3.new(1, 1, 1) else RED, Enum.Font.GothamBlack)
+			stockL.AnchorPoint = Vector2.new(1, 0)
+			stockL.Position = UDim2.new(1, -8, 0, 6)
+			stockL.Size = UDim2.fromOffset(70, 18)
+			stockL.TextXAlignment = Enum.TextXAlignment.Right
+			local name = label(card, if o.kind == "egg" then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature, 17, r.color:Lerp(Color3.new(1, 1, 1), 0.25), Enum.Font.FredokaOne)
+			name.Position = UDim2.fromOffset(10, 134)
+			name.Size = UDim2.new(1, -20, 0, 20)
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			local info = label(card, if o.kind == "egg" then string.format("Nace en %s  •  %s/s", mmss(Eco.INCUBATE[r.tier]), Eco.format(Eco.CPS[r.tier])) else r.name .. " • " .. Eco.format(Eco.petCps(r.tier, o.m)) .. "/s", 12, MUTED)
+			info.Position = UDim2.fromOffset(10, 156)
+			info.Size = UDim2.new(1, -20, 0, 16)
+			info.TextTruncate = Enum.TextTruncate.AtEnd
+			local can = o.stock > 0 and coins ~= nil and coins.Value >= o.price
+			local b = button(card, if o.stock <= 0 then "Agotado" else "★ " .. Eco.format(o.price), if can then Color3.fromRGB(60, 215, 120) else Color3.fromRGB(18, 16, 30), if can then Color3.fromRGB(10, 50, 25) else MUTED)
+			b.Position = UDim2.fromOffset(10, 182)
+			b.Size = UDim2.new(1, -20, 0, 46)
+			b.TextSize = 18
+			b.Activated:Connect(function()
+				act({ a = "buy", key = o.key })
+			end)
+		end
+	else
+		local n = 0
+		for _, pet in state.pets do
+			if pet.placed or pet.hatching then continue end
+			n += 1
+			local r = Rarities.byId[pet.r]
+			local mut = pet.m and Eco.MUT_BY_ID[pet.m]
+			local card = Instance.new("Frame")
+			card.LayoutOrder = -r.tier * 10 + (if pet.egg then 0 else 1)
+			card.BackgroundColor3 = if pet.egg then Color3.fromRGB(46, 36, 78) else BG2
+			corner(card, 12)
+			stroke(card, if mut then mut.color else r.color, 1.5)
+			card.Parent = body
+			showcase(card, if mut then mut.color else r.color, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 120, if pet.egg then 1.05 else 0.85, n > 12)
+			local name = label(card, if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. (pet.name or r.creature), 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
+			name.Position = UDim2.fromOffset(10, 134)
+			name.Size = UDim2.new(1, -20, 0, 18)
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			local info = label(card, if pet.egg then "Huevo sin abrir" else r.name .. " • " .. Eco.format(Eco.petCps(r.tier, pet.m)) .. "/s", 12, MUTED)
+			info.Position = UDim2.fromOffset(10, 156)
+			info.Size = UDim2.new(1, -20, 0, 16)
+			local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m) * Eco.SELL_FACTOR
+			local b = button(card, "Vender ★" .. Eco.format(value), GOLD)
+			b.Position = UDim2.fromOffset(10, 182)
+			b.Size = UDim2.new(1, -20, 0, 42)
+			b.TextSize = 14
+			b.Activated:Connect(function()
+				if armedSell[pet.id] and os.clock() - armedSell[pet.id] < 2.5 then
+					act({ a = "sell", id = pet.id })
+				else
+					armedSell[pet.id] = os.clock()
+					b.Text = "¿Seguro?"
+				end
+			end)
+		end
+		if n == 0 then
+			local f = Instance.new("Frame")
+			f.BackgroundTransparency = 1
+			f.Parent = body
+			label(f, "No tienes nada guardado para vender.\nLo que está en tu cúpula no se vende aquí.", 14, MUTED).Size = UDim2.fromScale(1, 1)
+		end
+	end
+end
+
+-- ===== Mejoras =====
+local upPanel = makePanel("upgrades", "Mejoras")
+
+-- ===== Armería Estelar: carrusel con el arma en grande girando =====
+local armoryPanel = makePanel("armory", "Armería Estelar")
+do
+	armoryPanel.frame.Size = UDim2.new(0, 760, 0.82, 0)
+	local sc = armoryPanel.frame:FindFirstChildOfClass("UISizeConstraint")
+	if sc then
+		sc.MaxSize = Vector2.new(760, 560)
+		sc.MinSize = Vector2.new(330, 420)
+	end
+	armoryPanel.body.Size = UDim2.new(1, -44, 1, -98)
+end
+local weaponModels = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("WeaponModels")
+local armoryIdx: number? = nil
+local armorySpin: RBXScriptConnection? = nil
+local armoryBuyRefresh: (() -> ())? = nil
+
+local function shade(c: Color3, k: number): Color3
+	return c:Lerp(Color3.new(0, 0, 0), k)
+end
+
+local function statBar(parent: Instance, y: number, name: string, valueText: string, fill: number, color: Color3, delta: string?)
+	local row = Instance.new("Frame")
+	row.BackgroundTransparency = 1
+	row.Position = UDim2.new(0, 0, 0, y)
+	row.Size = UDim2.new(1, 0, 0, 40)
+	row.Parent = parent
+	local n = label(row, name, 14, MUTED, Enum.Font.GothamBold)
+	n.Size = UDim2.new(0.5, 0, 0, 18)
+	local v = label(row, valueText, 15, TEXT, Enum.Font.GothamBlack)
+	v.AnchorPoint = Vector2.new(1, 0)
+	v.Position = UDim2.new(1, 0, 0, 0)
+	v.Size = UDim2.new(0.5, 0, 0, 18)
+	v.TextXAlignment = Enum.TextXAlignment.Right
+	if delta then
+		v.RichText = true
+		v.Text = valueText .. "  <font color=\"#5CE08C\">" .. delta .. "</font>"
+	end
+	local track = Instance.new("Frame")
+	track.Position = UDim2.fromOffset(0, 22)
+	track.Size = UDim2.new(1, 0, 0, 12)
+	track.BackgroundColor3 = Color3.fromRGB(14, 12, 30)
+	corner(track, 6)
+	track.Parent = row
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.fromScale(0, 1)
+	bar.BackgroundColor3 = color
+	corner(bar, 6)
+	bar.Parent = track
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190))
+	g.Rotation = 90
+	g.Parent = bar
+	TweenService:Create(bar, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = UDim2.fromScale(math.clamp(fill, 0.05, 1), 1),
+	}):Play()
+end
+
+local function roundButton(parent: Instance, text: string, color: Color3): TextButton
+	local b = button(parent, text, color, Color3.new(1, 1, 1))
+	b.Size = UDim2.fromOffset(46, 46)
+	b.TextSize = 30
+	b.ZIndex = 5
+	corner(b, 23)
+	return b
+end
+
+renderers.armory = function()
+	if not state then return end
+	local body = armoryPanel.body
+	body.ScrollingEnabled = false
+	body.AutomaticCanvasSize = Enum.AutomaticSize.None
+	body.CanvasSize = UDim2.new()
+	if armorySpin then
+		armorySpin:Disconnect()
+		armorySpin = nil
+	end
+	for _, c in body:GetChildren() do
+		c:Destroy()
+	end
+	local owned = state.weapons or { scrap = true }
+	local current = state.weapon or "scrap"
+	local cw = Eco.WEAPON_BY_ID[current]
+	if not armoryIdx then
+		armoryIdx = (cw :: any).index or 1
+		for i, w in Eco.WEAPONS do
+			if not owned[w.id] then
+				armoryIdx = i
+				break
+			end
+		end
+	end
+	local i = math.clamp(armoryIdx :: number, 1, #Eco.WEAPONS)
+	local w = Eco.WEAPONS[i]
+	local prev = Eco.WEAPONS[i - 1]
+	local locked = prev ~= nil and not owned[prev.id] and not owned[w.id]
+	armoryPanel.sub.Text = string.format("Arma %d de %d   •   equipada: %s", i, #Eco.WEAPONS, cw.name)
+
+	local autoScale = armoryPanel.frame:FindFirstChild("AutoScale") :: UIScale?
+	local W = body.AbsoluteSize.X / (if autoScale then autoScale.Scale else 1)
+	local stacked = W < 520
+
+	local stage = Instance.new("Frame")
+	stage.Size = if stacked then UDim2.new(1, -8, 0.48, 0) else UDim2.new(0.52, 0, 1, -34)
+	stage.BackgroundColor3 = shade(w.color, 0.55)
+	corner(stage, 16)
+	stage.Parent = body
+	local sg = Instance.new("UIGradient")
+	sg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(70, 60, 110))
+	sg.Rotation = 90
+	sg.Parent = stage
+	local glow = Instance.new("Frame")
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.Position = UDim2.fromScale(0.5, 0.47)
+	glow.Size = UDim2.fromScale(0.78, 0.78)
+	glow.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	glow.BackgroundColor3 = w.color
+	glow.BackgroundTransparency = 0.55
+	corner(glow, 999)
+	glow.Parent = stage
+	local gg = Instance.new("UIGradient")
+	gg.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.6, 0.6), NumberSequenceKeypoint.new(1, 1) })
+	gg.Rotation = 90
+	gg.Parent = glow
+	local pedestal = Instance.new("Frame")
+	pedestal.AnchorPoint = Vector2.new(0.5, 0.5)
+	pedestal.Position = UDim2.fromScale(0.5, 0.8)
+	pedestal.Size = UDim2.fromScale(0.46, 0.045)
+	pedestal.BackgroundColor3 = w.color
+	pedestal.BackgroundTransparency = 0.55
+	corner(pedestal, 999)
+	pedestal.Parent = stage
+	local ps = Instance.new("UIStroke")
+	ps.Color = Color3.new(1, 1, 1)
+	ps.Transparency = 0.4
+	ps.Thickness = 2
+	ps.Parent = pedestal
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Size = UDim2.fromScale(1, 1)
+	vp.BackgroundTransparency = 1
+	vp.Ambient = Color3.fromRGB(170, 165, 200)
+	vp.LightColor = Color3.new(1, 1, 1)
+	vp.LightDirection = Vector3.new(-0.6, -1, -0.5)
+	vp.ImageColor3 = if locked then Color3.fromRGB(70, 65, 95) else Color3.new(1, 1, 1)
+	vp.ZIndex = 2
+	vp.Parent = stage
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 30
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	local src = weaponModels:FindFirstChild(w.id)
+	if src then
+		local m = src:Clone()
+		local bcf, bsize = m:GetBoundingBox()
+		m.WorldPivot = bcf
+		m:PivotTo(CFrame.new())
+		m.Parent = vp
+		local dist = bsize.Magnitude * 2.05
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, bsize.Magnitude * 0.25, dist), Vector3.new(0, -bsize.Magnitude * 0.05, 0))
+		local t0 = os.clock()
+		armorySpin = RunService.RenderStepped:Connect(function()
+			if not stage.Parent or openName ~= "armory" then
+				return
+			end
+			local t = os.clock() - t0
+			m:PivotTo(CFrame.new(0, math.sin(t * 1.6) * bsize.Magnitude * 0.03, 0) * CFrame.Angles(0, t * 0.9, math.sin(t * 0.7) * 0.12))
+		end)
+	end
+	if locked then
+		local lk = label(stage, "🔒", 46, TEXT, Enum.Font.GothamBlack)
+		lk.AnchorPoint = Vector2.new(0.5, 0.5)
+		lk.Position = UDim2.fromScale(0.5, 0.45)
+		lk.Size = UDim2.fromOffset(80, 60)
+		lk.TextXAlignment = Enum.TextXAlignment.Center
+		lk.ZIndex = 3
+	end
+	local badge = label(stage, if owned[w.id] then (if current == w.id then "EQUIPADA" else "TUYA") else "NIVEL " .. i, 13, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	badge.Position = UDim2.fromOffset(12, 12)
+	badge.Size = UDim2.fromOffset(96, 26)
+	badge.TextXAlignment = Enum.TextXAlignment.Center
+	badge.BackgroundTransparency = 0
+	badge.BackgroundColor3 = if owned[w.id] then GREEN else shade(w.color, 0.2)
+	badge.ZIndex = 3
+	corner(badge, 13)
+
+	local left = roundButton(stage, "‹", shade(w.color, 0.15))
+	left.AnchorPoint = Vector2.new(0, 0.5)
+	left.Position = UDim2.new(0, 10, 0.5, 0)
+	local right = roundButton(stage, "›", shade(w.color, 0.15))
+	right.AnchorPoint = Vector2.new(1, 0.5)
+	right.Position = UDim2.new(1, -10, 0.5, 0)
+	left.Activated:Connect(function()
+		armoryIdx = if i <= 1 then #Eco.WEAPONS else i - 1
+		renderers.armory()
+	end)
+	right.Activated:Connect(function()
+		armoryIdx = if i >= #Eco.WEAPONS then 1 else i + 1
+		renderers.armory()
+	end)
+
+	local dots = Instance.new("Frame")
+	dots.AnchorPoint = Vector2.new(0.5, 1)
+	dots.Position = UDim2.new(0.5, 0, 1, -10)
+	dots.Size = UDim2.fromOffset(#Eco.WEAPONS * 22, 14)
+	dots.BackgroundTransparency = 1
+	dots.ZIndex = 3
+	dots.Parent = stage
+	local dl = Instance.new("UIListLayout")
+	dl.FillDirection = Enum.FillDirection.Horizontal
+	dl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	dl.VerticalAlignment = Enum.VerticalAlignment.Center
+	dl.Padding = UDim.new(0, 8)
+	dl.SortOrder = Enum.SortOrder.LayoutOrder
+	dl.Parent = dots
+	for k, ww in Eco.WEAPONS do
+		local d = Instance.new("TextButton")
+		d.Text = ""
+		d.Size = if k == i then UDim2.fromOffset(14, 14) else UDim2.fromOffset(10, 10)
+		d.BackgroundColor3 = if owned[ww.id] then ww.color else Color3.fromRGB(40, 36, 70)
+		d.AutoButtonColor = false
+		d.ZIndex = 4
+		corner(d, 7)
+		local s = Instance.new("UIStroke")
+		s.Color = if k == i then Color3.new(1, 1, 1) else ww.color
+		s.Thickness = if k == i then 2 else 1.5
+		s.Parent = d
+		d.LayoutOrder = k
+		d.Parent = dots
+		d.Activated:Connect(function()
+			armoryIdx = k
+			renderers.armory()
+		end)
+	end
+
+	local info = Instance.new("Frame")
+	info.BackgroundTransparency = 1
+	if stacked then
+		info.Position = UDim2.new(0, 0, 0.48, 10)
+		info.Size = UDim2.new(1, -8, 0.52, -10)
+	else
+		info.Position = UDim2.new(0.52, 18, 0, 0)
+		info.Size = UDim2.new(0.48, -22, 1, -34)
+	end
+	info.Parent = body
+	local nm = label(info, w.name, if stacked then 24 else 28, w.color, Enum.Font.FredokaOne)
+	nm.Size = UDim2.new(1, 0, 0, 34)
+	nm.TextScaled = true
+	local nts = Instance.new("UIStroke")
+	nts.Color = Color3.fromRGB(15, 10, 30)
+	nts.Thickness = 2
+	nts.Parent = nm
+	local ntc = Instance.new("UITextSizeConstraint")
+	ntc.MaxTextSize = 28
+	ntc.Parent = nm
+	local ds = label(info, w.desc, 14, MUTED, Enum.Font.GothamMedium)
+	ds.Position = UDim2.fromOffset(0, 36)
+	ds.Size = UDim2.new(1, 0, 0, 34)
+	ds.TextWrapped = true
+	ds.TextYAlignment = Enum.TextYAlignment.Top
+
+	local maxD = Eco.WEAPONS[#Eco.WEAPONS].damage
+	local maxR = Eco.WEAPONS[#Eco.WEAPONS].range
+	local minC = Eco.WEAPONS[#Eco.WEAPONS].cooldown
+	local function deltaText(a: number, b: number, fmt: string): string?
+		if current == w.id or a <= b then return nil end
+		return "+" .. string.format(fmt, a - b)
+	end
+	local y = if stacked then 70 else 80
+	statBar(info, y, "Daño por disparo", tostring(w.damage), math.log(w.damage + 1) / math.log(maxD + 1), Color3.fromRGB(255, 110, 90),
+		deltaText(w.damage, cw.damage, "%d"))
+	statBar(info, y + 46, "Alcance", w.range .. " m", w.range / maxR, Color3.fromRGB(90, 200, 255), deltaText(w.range, cw.range, "%d"))
+	local rate, crate = 1 / w.cooldown, 1 / cw.cooldown
+	statBar(info, y + 92, "Disparos por segundo", string.format("%.1f", rate), (1 / w.cooldown) / (1 / minC), Color3.fromRGB(255, 210, 90),
+		deltaText(rate, crate, "%.1f"))
+	local hits = math.max(1, math.ceil(Eco.meteorHP(1) / w.damage))
+	local hint = label(info, string.format("Un meteorito común se rompe en %d %s", hits, if hits == 1 then "disparo" else "disparos"), 13, MUTED, Enum.Font.GothamMedium)
+	hint.Position = UDim2.fromOffset(0, y + 140)
+	hint.Size = UDim2.new(1, 0, 0, 16)
+
+	local buy = Instance.new("TextButton")
+	buy.AnchorPoint = Vector2.new(0, 1)
+	buy.Position = UDim2.new(0, 0, 1, 0)
+	buy.Size = UDim2.new(1, 0, 0, 56)
+	buy.Font = Enum.Font.FredokaOne
+	buy.TextSize = 22
+	buy.AutoButtonColor = true
+	corner(buy, 14)
+	buy.Parent = info
+	local bg = Instance.new("UIGradient")
+	bg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(185, 185, 185))
+	bg.Rotation = 90
+	bg.Parent = buy
+	local bs = Instance.new("UIStroke")
+	bs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bs.Thickness = 2.5
+	bs.Parent = buy
+	local pulse: Tween? = nil
+	local function refresh()
+		if pulse then pulse:Cancel() pulse = nil end
+		bs.Thickness = 2.5
+		local coins = coinsValue()
+		local have = if coins then coins.Value else 0
+		buy.TextSize = 22
+		if current == w.id then
+			buy.Text = "✔ Equipada"
+			buy.BackgroundColor3 = Color3.fromRGB(45, 120, 80)
+			buy.TextColor3 = Color3.fromRGB(210, 255, 225)
+		elseif owned[w.id] then
+			buy.Text = "Equipar"
+			buy.BackgroundColor3 = Color3.fromRGB(70, 140, 255)
+			buy.TextColor3 = Color3.new(1, 1, 1)
+		elseif locked then
+			buy.Text = "🔒 Primero: " .. (prev :: any).name
+			buy.TextSize = 17
+			buy.BackgroundColor3 = Color3.fromRGB(18, 16, 30)
+			buy.TextColor3 = MUTED
+		elseif have >= w.price then
+			buy.Text = "Comprar   ★ " .. Eco.format(w.price)
+			buy.BackgroundColor3 = Color3.fromRGB(60, 215, 120)
+			buy.TextColor3 = Color3.fromRGB(10, 50, 25)
+			pulse = TweenService:Create(bs, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Thickness = 5 })
+			;(pulse :: Tween):Play()
+		else
+			buy.Text = "★ " .. Eco.format(w.price) .. "   (faltan " .. Eco.format(w.price - have) .. ")"
+			buy.TextSize = 18
+			buy.BackgroundColor3 = Color3.fromRGB(18, 16, 30)
+			buy.TextColor3 = MUTED
+		end
+		bs.Color = buy.BackgroundColor3:Lerp(Color3.new(1, 1, 1), 0.35)
+	end
+	refresh()
+	armoryBuyRefresh = refresh
+	buy.Activated:Connect(function()
+		if current ~= w.id and not locked then
+			act({ a = "buyWeapon", id = w.id })
+		end
+	end)
+end
+task.spawn(function()
+	local cv = nil
+	while not cv do
+		cv = coinsValue()
+		task.wait(1)
+	end
+	(cv :: IntValue).Changed:Connect(function()
+		if openName == "armory" and armoryBuyRefresh then
+			armoryBuyRefresh()
+		end
+	end)
+end)
+do
+	local l = Instance.new("UIListLayout")
+	l.Padding = UDim.new(0, 10)
+	l.Parent = upPanel.body
+end
+renderers.upgrades = function()
+	if not state then return end
+	local body = upPanel.body
+	for _, c in body:GetChildren() do
+		if c:IsA("Frame") then c:Destroy() end
+	end
+	upPanel.sub.Text = "Arma, suerte, velocidad, terreno y cúpula"
+	local ICONS: { [string]: { string | Color3 } } = {
+		Alcance = { "🎯", Color3.fromRGB(90, 200, 255) }, Potencia = { "💥", Color3.fromRGB(255, 110, 90) },
+		Recarga = { "⚡", Color3.fromRGB(255, 210, 80) }, Suerte = { "🍀", Color3.fromRGB(90, 220, 130) },
+		Velocidad = { "👟", Color3.fromRGB(80, 220, 220) }, Mochila = { "🎒", Color3.fromRGB(240, 150, 70) },
+		Corral = { "🏡", Color3.fromRGB(170, 120, 255) },
+	}
+	local function row(title: string, desc: string, levelText: string, cost: number?, onBuy: () -> (), lvl: number?, maxLvl: number?)
+		local ic = ICONS[title] or { "★", Color3.fromRGB(170, 140, 255) }
+		local col = ic[2] :: Color3
+		local f = Instance.new("Frame")
+		f.Size = UDim2.new(1, -8, 0, 84)
+		f.BackgroundColor3 = BG2
+		corner(f, 14)
+		f.Parent = body
+		local stripe = Instance.new("Frame")
+		stripe.Size = UDim2.new(0, 5, 1, -18)
+		stripe.Position = UDim2.fromOffset(0, 9)
+		stripe.BackgroundColor3 = col
+		stripe.BorderSizePixel = 0
+		corner(stripe, 3)
+		stripe.Parent = f
+		local tile = Instance.new("TextLabel")
+		tile.Position = UDim2.fromOffset(14, 14)
+		tile.Size = UDim2.fromOffset(56, 56)
+		tile.BackgroundColor3 = col:Lerp(Color3.new(0, 0, 0), 0.35)
+		tile.Text = ic[1] :: string
+		tile.TextSize = 30
+		tile.Font = Enum.Font.GothamBlack
+		corner(tile, 14)
+		local ts = Instance.new("UIStroke")
+		ts.Color = col
+		ts.Thickness = 2
+		ts.Parent = tile
+		local tg = Instance.new("UIGradient")
+		tg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170))
+		tg.Rotation = 90
+		tg.Parent = tile
+		tile.Parent = f
+		local t = label(f, title, 19, col:Lerp(Color3.new(1, 1, 1), 0.45), Enum.Font.FredokaOne)
+		t.Position = UDim2.fromOffset(82, 8)
+		t.Size = UDim2.new(1, -270, 0, 22)
+		local d = label(f, desc, 13, MUTED)
+		d.Position = UDim2.fromOffset(82, 31)
+		d.Size = UDim2.new(1, -270, 0, 16)
+		local lv = label(f, levelText, 13, GOLD)
+		lv.Position = UDim2.fromOffset(82, 49)
+		lv.Size = UDim2.new(1, -270, 0, 16)
+		if lvl and maxLvl and maxLvl > 0 then
+			local pips = Instance.new("Frame")
+			pips.Position = UDim2.fromOffset(82, 68)
+			pips.Size = UDim2.new(1, -270, 0, 6)
+			pips.BackgroundTransparency = 1
+			pips.Parent = f
+			for k = 1, maxLvl do
+				local pp = Instance.new("Frame")
+				pp.Position = UDim2.new((k - 1) / maxLvl, 1, 0, 0)
+				pp.Size = UDim2.new(1 / maxLvl, -3, 1, 0)
+				pp.BackgroundColor3 = if k <= lvl then col else Color3.fromRGB(20, 18, 40)
+				pp.BorderSizePixel = 0
+				corner(pp, 3)
+				pp.Parent = pips
+			end
+		end
+		local coins = coinsValue()
+		local can = cost ~= nil and coins ~= nil and coins.Value >= cost
+		local b = button(f, if cost then "★ " .. Eco.format(cost) else "Máximo", if can then GOLD else BG, if can then nil else MUTED)
+		b.AnchorPoint = Vector2.new(1, 0.5)
+		b.Position = UDim2.new(1, -12, 0.5, 0)
+		b.Size = UDim2.fromOffset(160, 50)
+		b.TextSize = 17
+		b.Activated:Connect(onBuy)
+	end
+	for _, u in Eco.UPGRADES do
+		local lvl = state.up[u.id] or 0
+		local now, nxt
+		if u.id == "power" then
+			now, nxt = Eco.range(lvl) .. " m", Eco.range(lvl + 1) .. " m"
+		elseif u.id == "damage" then
+			now, nxt = string.format("%.2f", Eco.damage(lvl)), string.format("%.2f", Eco.damage(lvl + 1))
+		elseif u.id == "luck" then
+			now, nxt = string.format("x%.1f", Eco.luck(lvl)), string.format("x%.1f", Eco.luck(lvl + 1))
+		elseif u.id == "bag" then
+			now, nxt = Eco.bagSize(lvl) .. " objetos", Eco.bagSize(lvl + 1) .. " objetos"
+		elseif u.id == "speed" then
+			now, nxt = string.format("%.0f", Eco.walkSpeed(lvl)), string.format("%.0f", Eco.walkSpeed(lvl + 1))
+		elseif u.id == "land" then
+			now = string.format("%d m, %d meteoritos", Eco.fieldRadius(state.dome, lvl), Eco.maxMeteors(state.dome, lvl))
+			nxt = string.format("%d m, %d", Eco.fieldRadius(state.dome, lvl + 1), Eco.maxMeteors(state.dome, lvl + 1))
+		else
+			now, nxt = string.format("%.2fs", Eco.cooldown(lvl)), string.format("%.2fs", Eco.cooldown(lvl + 1))
+		end
+		local maxed = lvl >= u.max
+		row(u.name, u.desc, string.format("Nivel %d/%d   %s%s", lvl, u.max, now, if maxed then "" else "  →  " .. nxt),
+			if maxed then nil else Eco.upgradeCost(u.id, lvl),
+			function() act({ a = "upgrade", id = u.id }) end, lvl, u.max)
+	end
+	local nextDome = Eco.DOME[state.dome + 1]
+	local cur = Eco.DOME[state.dome]
+	row("Corral", "Más grande: caben más mascotas y más incubadoras",
+		string.format("Nivel %d/%d   %d espacios%s", state.dome, #Eco.DOME, state.slots,
+			if nextDome then string.format("  →  %d espacios", state.slots - cur.slots + nextDome.slots) else ""),
+		if nextDome then nextDome.cost else nil, function() act({ a = "dome" }) end, state.dome, #Eco.DOME)
+end
+
+-- ===== Regalos =====
+local giftPanel = makePanel("gifts", "Regalos de hoy")
+do
+	local l = Instance.new("UIListLayout")
+	l.Padding = UDim.new(0, 10)
+	l.Parent = giftPanel.body
+end
+local playBase, playAt = 0, os.clock()
+local function playNow(): number
+	return playBase + (os.clock() - playAt)
+end
+local giftButtons: { TextButton } = {}
+local function updateGifts()
+	if not state then return end
+	giftPanel.sub.Text = string.format("Tiempo jugado hoy: %s  •  Saltarte un día no reinicia nada", mmss(playNow()))
+	for i, g in Eco.GIFTS do
+		local b = giftButtons[i]
+		if b and b.Parent then
+			local claimed = state.gifts[tostring(i)] == true
+			local ready = not claimed and playNow() >= g.minutes * 60
+			b.Text = if claimed then "Reclamado" elseif ready then "¡Reclamar!" else mmss(g.minutes * 60 - playNow())
+			b.BackgroundColor3 = if ready then GREEN else BG
+			b.TextColor3 = if ready then Color3.fromRGB(25, 20, 40) else MUTED
+		end
+	end
+end
+renderers.gifts = function()
+	if not state then return end
+	local body = giftPanel.body
+	table.clear(giftButtons)
+	for _, c in body:GetChildren() do
+		if c:IsA("Frame") then c:Destroy() end
+	end
+	giftPanel.sub.Text = string.format("Tiempo jugado hoy: %s  •  Saltarte un día no reinicia nada", mmss(playNow()))
+	for i, g in Eco.GIFTS do
+		local claimed = state.gifts[tostring(i)] == true
+		local ready = not claimed and playNow() >= g.minutes * 60
+		local f = Instance.new("Frame")
+		f.Size = UDim2.new(1, -8, 0, 66)
+		f.BackgroundColor3 = BG2
+		corner(f, 12)
+		f.Parent = body
+		local parts = {}
+		if g.coins then
+			table.insert(parts, string.format("★ %s + %ds de tu producción", Eco.format(g.coins), g.cpsSeconds or 0))
+		end
+		if g.luckMinutes then
+			table.insert(parts, string.format("Suerte x%d por %d min", Eco.LUCK_MULT, g.luckMinutes))
+		end
+		local t = label(f, string.format("A los %d minutos", g.minutes), 17, TEXT, Enum.Font.GothamBlack)
+		t.Position = UDim2.fromOffset(14, 8)
+		t.Size = UDim2.new(1, -200, 0, 22)
+		local d = label(f, table.concat(parts, "  •  "), 13, GOLD)
+		d.Position = UDim2.fromOffset(14, 34)
+		d.Size = UDim2.new(1, -200, 0, 18)
+		local b = button(f, if claimed then "Reclamado" elseif ready then "¡Reclamar!" else mmss(g.minutes * 60 - playNow()),
+			if ready then GREEN else BG, if ready then nil else MUTED)
+		b.AnchorPoint = Vector2.new(1, 0.5)
+		b.Position = UDim2.new(1, -12, 0.5, 0)
+		b.Size = UDim2.fromOffset(150, 46)
+		giftButtons[i] = b
+		b.Activated:Connect(function()
+			if state and not state.gifts[tostring(i)] and playNow() >= g.minutes * 60 then
+				act({ a = "gift", n = i })
+			end
+		end)
+	end
+	updateGifts()
+end
+
+upgradesBtn.Activated:Connect(function() openPanel("upgrades") end)
+giftsBtn.Activated:Connect(function() openPanel("gifts") end)
+
+-- ===== Ir al zoológico / volver a la Luna =====
+local function myLandCenter(): Vector3?
+	local zi = player:GetAttribute("ZooIndex")
+	local zoos = workspace:FindFirstChild("Zoos")
+	local z = zi and zoos and zoos:FindFirstChild("Zoo" .. zi)
+	local c = z and z:GetAttribute("Center")
+	return if typeof(c) == "Vector3" then c else nil
+end
+local function inZoo(): boolean
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local c = myLandCenter()
+	return root ~= nil and c ~= nil and Vector3.new(root.Position.X - c.X, 0, root.Position.Z - c.Z).Magnitude <= Eco.LAND_RADIUS + 25
+end
+local function teleport()
+	local going = "home" -- solo lleva a tu corral (a la base central se va con la Tienda)
+	act({ a = "tp", where = going })
+	task.delay(0.35, function()
+		local cam = workspace.CurrentCamera
+		local target = Vector3.zero
+		if going == "home" then
+			target = myLandCenter() or Vector3.zero
+		else
+			target = Vector3.zero
+		end
+		local pos = cam.CFrame.Position
+		cam.CFrame = CFrame.lookAt(pos, Vector3.new(target.X, pos.Y - 1.5, target.Z))
+	end)
+end
+zooBtn.Activated:Connect(teleport)
+
+-- ===== Atajos de teclado (PC) =====
+UserInputService.InputBegan:Connect(function(input, processed)
+	if input.KeyCode == Enum.KeyCode.LeftAlt or input.KeyCode == Enum.KeyCode.RightAlt then
+		cursorHeld = not cursorHeld
+		return
+	end
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.M then
+		openPanel("pets")
+	elseif input.KeyCode == Enum.KeyCode.U then
+		openPanel("upgrades")
+	elseif input.KeyCode == Enum.KeyCode.G then
+		openPanel("gifts")
+	elseif input.KeyCode == Enum.KeyCode.Z then
+		teleport()
+	elseif input.KeyCode == Enum.KeyCode.Escape and openName then
+		openPanel(openName)
+	end
+end)
+
+-- ===== Avisos (toasts) y ventanas =====
+local toastHolder = Instance.new("Frame")
+toastHolder.AnchorPoint = Vector2.new(0.5, 0)
+toastHolder.Position = UDim2.new(0.5, 0, 0, 250)
+toastHolder.Size = UDim2.fromOffset(460, 300)
+toastHolder.BackgroundTransparency = 1
+toastHolder.Parent = gui
+local tl = Instance.new("UIListLayout")
+tl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+tl.Padding = UDim.new(0, 6)
+tl.Parent = toastHolder
+
+local function toast(text: string, color: Color3, big: boolean?)
+	local t = Instance.new("TextLabel")
+	t.AutomaticSize = Enum.AutomaticSize.X
+	t.Size = UDim2.fromOffset(0, if big then 46 else 36)
+	t.BackgroundColor3 = BG
+	t.BackgroundTransparency = 0.05
+	t.TextColor3 = color
+	t.Font = Enum.Font.GothamBlack
+	t.TextSize = if big then 22 else 16
+	t.Text = text
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 16)
+	pad.PaddingRight = UDim.new(0, 16)
+	pad.Parent = t
+	corner(t, 14)
+	stroke(t, color, 2)
+	local sc = Instance.new("UIScale")
+	sc.Scale = 0.6
+	sc.Parent = t
+	t.Parent = toastHolder
+	TweenService:Create(sc, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	task.delay(if big then 4 else 2.6, function()
+		local tw = TweenService:Create(t, TweenInfo.new(0.4), { TextTransparency = 1, BackgroundTransparency = 1 })
+		tw:Play()
+		tw.Completed:Wait()
+		t:Destroy()
+	end)
+end
+
+local function modal(titleText: string, lines: { string }, buttonText: string, color: Color3)
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(0.5, 0.5)
+	f.Size = UDim2.fromOffset(500, 120 + #lines * 28)
+	f.ZIndex = 20
+	f.BackgroundColor3 = BG
+	corner(f, 18)
+	stroke(f, color, 3)
+	f.Parent = gui
+	local t = label(f, titleText, 24, color, Enum.Font.GothamBlack)
+	t.Position = UDim2.fromOffset(16, 16)
+	t.Size = UDim2.new(1, -32, 0, 30)
+	t.TextScaled = true
+	t.TextXAlignment = Enum.TextXAlignment.Center
+	for i, l in lines do
+		local x = label(f, l, 17, TEXT)
+		x.Position = UDim2.fromOffset(0, 50 + (i - 1) * 28)
+		x.Size = UDim2.new(1, 0, 0, 24)
+		x.TextXAlignment = Enum.TextXAlignment.Center
+	end
+	local b = button(f, buttonText, color)
+	b.AnchorPoint = Vector2.new(0.5, 1)
+	b.Position = UDim2.new(0.5, 0, 1, -14)
+	b.Size = UDim2.fromOffset(220, 46)
+	b.TextSize = 18
+	b.Modal = true
+	local sc = Instance.new("UIScale")
+	sc.Scale = 0.7
+	sc.Parent = f
+	TweenService:Create(sc, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	b.Activated:Connect(function()
+		f:Destroy()
+	end)
+end
+
+hintEvent.Event:Connect(function(text: string)
+	toast(text, TEXT)
+end)
+hintEvent.Parent = player:WaitForChild("PlayerGui")
+
+notifyRemote.OnClientEvent:Connect(function(n: any)
+	local kind = n.kind
+	if kind == "egg" then
+		local r = Rarities.byId[n.r]
+		if n.sold and n.sold > 0 then
+			toast("Mochila llena: el huevo se vendió por ★" .. Eco.format(n.sold) .. ". ¡Mejora tu mochila!", GOLD)
+		else
+			toast("¡Huevo " .. r.name .. " a tu mochila!", r.color, r.tier >= 5)
+			if n.first then
+				task.delay(1.2, function()
+					toast("Lleva el huevo a tu corral: equípalo (tecla ` o |) y ponlo en una incubadora", TEXT, true)
+				end)
+			end
+		end
+	elseif kind == "incubating" then
+		local r = Rarities.byId[n.r]
+		toast(string.format("Huevo %s incubando: nace en %s", r.name, mmss(n.seconds)), r.color)
+	elseif kind == "hatched" then
+		local r = Rarities.byId[n.r]
+		local mut = n.m and Eco.MUT_BY_ID[n.m]
+		if mut then
+			toast(string.format("¡MUTACIÓN %s! %s produce x%d", string.upper(mut.name), n.name or r.creature, mut.mult), mut.color, true)
+		else
+			toast(if n.toBag then (n.name or r.creature) .. " nació: tu corral está lleno, va a tu mochila" else "¡Nació " .. (n.name or r.creature) .. "! Ya camina por tu corral", r.color)
+		end
+	elseif kind == "bought" then
+		toast("Compraste " .. n.name .. " (está en tu mochila)", GOLD)
+	elseif kind == "market" then
+		toast("¡El Mercado Estelar tiene productos nuevos!", GOLD)
+	elseif kind == "capture" then
+		local r = Rarities.byId[n.r]
+		local mut = n.m and Eco.MUT_BY_ID[n.m]
+		if mut then
+			task.delay(3, function()
+				toast(string.format("¡MUTACIÓN %s! %s produce x%d", string.upper(mut.name), n.name or r.creature, mut.mult), mut.color, true)
+			end)
+		end
+		if n.sold and n.sold > 0 then
+			toast("Inventario lleno: se vendió por ★" .. Eco.format(n.sold), GOLD)
+		elseif not n.placed then
+			task.delay(4, function()
+				toast(r.creature .. " guardada: tu zoológico está lleno", MUTED)
+			end)
+		end
+	elseif kind == "milestone" then
+		task.delay(1.5, function()
+			modal("¡Meta cumplida: " .. n.title .. "!", {
+				string.format("Descubriste %d especies", n.species),
+				string.format("+%d %s en tu zoológico", n.slots, if n.slots == 1 then "espacio" else "espacios"),
+				"★ " .. Eco.format(n.coins),
+			}, "¡Genial!", GOLD)
+		end)
+	elseif kind == "gift" then
+		toast(if n.luckMinutes then string.format("Regalo: ★%s y suerte x%d por %d min", Eco.format(n.coins or 0), Eco.LUCK_MULT, n.luckMinutes) else "Regalo: ★" .. Eco.format(n.coins), GREEN, true)
+	elseif kind == "giftReady" then
+		toast("¡Tienes un regalo listo para reclamar!", GREEN)
+	elseif kind == "dome" then
+		modal("¡Corral nivel " .. n.level .. "!", {
+			string.format("Ahora caben %d mascotas", n.slots),
+			string.format("Tienes %d incubadoras para huevos", Eco.incubators(n.level)),
+		}, "¡Genial!", Color3.fromRGB(150, 120, 255))
+	elseif kind == "weapon" then
+		toast(if n.bought then "¡Compraste " .. n.name .. "!" else "Equipaste " .. n.name, GOLD, n.bought)
+	elseif kind == "upgraded" then
+		toast(string.format("%s → nivel %d", n.name, n.level), GREEN)
+	elseif kind == "sold" then
+		toast(string.format("Vendiste %d %s por ★%s", n.count, if n.count == 1 then "mascota" else "mascotas", Eco.format(n.coins)), GOLD)
+	elseif kind == "error" then
+		toast(n.text, RED)
+	elseif kind == "offline" then
+		modal("Tu zoológico trabajó por ti", {
+			string.format("Mientras no estabas (%s)", if n.seconds >= 3600 then string.format("%.1f h", n.seconds / 3600) else mmss(n.seconds)),
+			"ganó ★ " .. Eco.format(n.coins),
+		}, "Reclamar", GOLD)
+	elseif kind == "wave" then
+		local best = n.best and Rarities.byId[n.best]
+		local lines = {
+			string.format("Capturas: %d", n.captures),
+			"Monedas ganadas: ★ " .. Eco.format(n.coins),
+		}
+		if best then
+			table.insert(lines, "Mejor captura: " .. best.creature .. " (" .. best.name .. ")")
+		end
+		if n.goal then
+			table.insert(lines, n.goal)
+		end
+		modal("Resumen de la oleada", lines, "Seguir jugando", Color3.fromRGB(150, 120, 255))
+	elseif kind == "giantReward" then
+		toast(string.format("%s ★%s por el meteorito gigante", if n.breaker then "¡Lo rompiste! Ganaste" else "Ayudaste y ganaste", Eco.format(n.coins)), GOLD, true)
+	end
+end)
+
+-- ===== Estado =====
+local function updateGoal()
+	if not state then return end
+	local species = state.species
+	local nextMs = nil
+	for _, ms in Eco.MILESTONES do
+		if species < ms.species then
+			nextMs = ms
+			break
+		end
+	end
+	if nextMs then
+		goalText.Text = string.format("Especies %d/%d  →  «%s»: +%d espacios y ★%s", species, nextMs.species, nextMs.title, nextMs.slots, Eco.format(nextMs.coins))
+		TweenService:Create(goalFill, TweenInfo.new(0.4), { Size = UDim2.fromScale(species / nextMs.species, 1) }):Play()
+	else
+		goalText.Text = "¡Índice completo! Busca mutaciones raras"
+		goalFill.Size = UDim2.fromScale(1, 1)
+	end
+end
+
+stateRemote.OnClientEvent:Connect(function(s: any)
+	state = s
+	playBase, playAt = s.play, os.clock()
+	cpsText.Text = "+" .. Eco.format(s.cps) .. "/s"
+	noSaveText.Text = if s.noSave then "Modo prueba: el progreso no se guarda (activa el acceso a APIs en Studio)" else ""
+	updateGoal()
+	if openName and renderers[openName] then
+		renderers[openName]()
+	end
+end)
+
+-- ===== Bucle de la interfaz =====
+local lastSecond = 0
+RunService.RenderStepped:Connect(function(dt)
+	-- monedas que suben con animación
+	local cv = coinsValue()
+	if cv then
+		if cv.Value > targetCoins then
+			coinScale.Scale = 1.08
+		end
+		targetCoins = cv.Value
+	end
+	shownCoins += (targetCoins - shownCoins) * math.min(1, dt * 8)
+	if math.abs(targetCoins - shownCoins) < 1 then
+		shownCoins = targetCoins
+	end
+	coinText.Text = Eco.format(shownCoins)
+	coinScale.Scale += (1 - coinScale.Scale) * math.min(1, dt * 10)
+
+	-- mouse libre cuando hay un panel abierto o se pulsó Alt
+	cursorButton.Visible = openName ~= nil or cursorHeld
+
+	local now = os.clock()
+	if now - lastSecond >= 0.25 then
+		lastSecond = now
+		if state then
+			local serverNow = workspace:GetServerTimeNow()
+			local waveLeft = state.waveEnds - (state.serverNow + (os.clock() - playAt))
+			waveChip.Text = "Oleada " .. mmss(waveLeft)
+			local luckLeft = state.luckUntil - (state.serverNow + (os.clock() - playAt))
+			local luck = (player:GetAttribute("Luck") :: number?) or 1
+			luckChip.Visible = luck > 1.001
+			luckChip.Text = string.format("Suerte x%.1f%s", luck, if luckLeft > 0 then "  (regalo " .. mmss(luckLeft) .. ")" else "")
+			-- regalos listos
+			local any = false
+			for i, g in Eco.GIFTS do
+				if not state.gifts[tostring(i)] and playNow() >= g.minutes * 60 then
+					any = true
+				end
+			end
+			giftBadge.Visible = any
+			if openName == "gifts" then
+				updateGifts()
+			end
+			-- meteorito gigante
+			if openName == "market" and state.marketAt then
+				marketPanel.sub.Text = "Productos nuevos en " .. mmss(state.marketAt - (state.serverNow + (os.clock() - playAt)))
+			end
+			local giantAt = workspace:GetAttribute("GiantAt")
+			if typeof(giantAt) == "number" and giantAt > serverNow then
+				giant.Visible = true
+				giant.Text = "☄ METEORITO GIGANTE en " .. mmss(giantAt - serverNow)
+				giantGo.Visible = true
+			elseif workspace:GetAttribute("GiantActive") == true then
+				giant.Visible = true
+				giant.Text = "☄ ¡El meteorito gigante cayó! Ayuda a romperlo"
+				giantGo.Visible = true
+			else
+				giant.Visible = false
+				giantGo.Visible = false
+			end
+		end
+		zooBtn.Text = "Mi corral"
+	end
+end)
+
+-- pedir el estado si el servidor ya lo envió antes de que existiera este script
+act({ a = "noop" })
+
+]==]
+return nil

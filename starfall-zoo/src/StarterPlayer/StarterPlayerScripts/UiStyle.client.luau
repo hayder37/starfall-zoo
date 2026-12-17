@@ -42,28 +42,88 @@ end
 
 local rails: { TextButton } = {}
 
+-- Menú de la izquierda: baldosas cuadradas con ícono grande y nombre abajo (en dos columnas)
+local ICONS = {
+	["Probabilidades"] = "🎲", ["Índice"] = "📖", ["Mascotas"] = "🐾", ["Mejoras"] = "⚡",
+	["Regalos"] = "🎁", ["Ir al centro"] = "🏠", ["Mercado"] = "🥚",
+}
+local CAPTIONS = { ["Mercado"] = "Tienda", ["Ir al centro"] = "Mi corral", ["Probabilidades"] = "Suerte" }
+local TweenService0 = game:GetService("TweenService")
+
 local function styleRail(b: TextButton)
 	if b:GetAttribute("Styled") then return end
 	b:SetAttribute("Styled", true)
 	table.insert(rails, b)
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Font = Enum.Font.FredokaOne
-	b.TextSize = 18
+	b.TextTransparency = 1 -- el texto real lo usan los scripts; se muestra con ícono + nombre
+	b.AutoButtonColor = false
+	local cr = b:FindFirstChildOfClass("UICorner") or Instance.new("UICorner")
+	cr.CornerRadius = UDim.new(0.22, 0)
+	cr.Parent = b
 	local s = Instance.new("UIStroke")
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Color = Color3.new(1, 1, 1)
-	s.Transparency = 0.55
-	s.Thickness = 2
+	s.Transparency = 0.15
+	s.Thickness = 2.5
 	s.Parent = b
-	local ts = Instance.new("UIStroke")
-	ts.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	ts.Color = Color3.fromRGB(30, 20, 50)
-	ts.Thickness = 1.5
-	ts.Parent = b
 	local g = Instance.new("UIGradient")
-	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(200, 200, 200))
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(165, 160, 190))
 	g.Rotation = 90
 	g.Parent = b
+	-- brillo arriba
+	local shine = Instance.new("Frame")
+	shine.Name = "Shine"
+	shine.BackgroundColor3 = Color3.new(1, 1, 1)
+	shine.BackgroundTransparency = 0.6
+	shine.BorderSizePixel = 0
+	shine.Position = UDim2.new(0.12, 0, 0.06, 0)
+	shine.Size = UDim2.new(0.76, 0, 0.07, 0)
+	local sc = Instance.new("UICorner")
+	sc.CornerRadius = UDim.new(1, 0)
+	sc.Parent = shine
+	shine.Parent = b
+	local icon = Instance.new("TextLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.AnchorPoint = Vector2.new(0.5, 0.5)
+	icon.Position = UDim2.fromScale(0.5, 0.4)
+	icon.Size = UDim2.fromScale(0.62, 0.52)
+	icon.TextScaled = true
+	icon.Font = Enum.Font.FredokaOne
+	icon.Parent = b
+	local cap = Instance.new("TextLabel")
+	cap.Name = "Caption"
+	cap.BackgroundTransparency = 1
+	cap.AnchorPoint = Vector2.new(0.5, 1)
+	cap.Position = UDim2.new(0.5, 0, 1, -4)
+	cap.Size = UDim2.new(1, -6, 0.27, 0)
+	cap.TextScaled = true
+	cap.Font = Enum.Font.FredokaOne
+	cap.TextColor3 = Color3.new(1, 1, 1)
+	cap.Parent = b
+	local cs = Instance.new("UIStroke")
+	cs.Color = Color3.fromRGB(25, 15, 45)
+	cs.Thickness = 1.6
+	cs.Parent = cap
+	local function sync()
+		local key = railKey(b)
+		icon.Text = ICONS[key] or ICONS[b.Text] or "⭐"
+		cap.Text = CAPTIONS[key] or b.Text
+	end
+	sync()
+	b:GetPropertyChangedSignal("Text"):Connect(sync)
+	-- al pasar el mouse el ícono se inclina y crece
+	b.MouseEnter:Connect(function()
+		TweenService0:Create(icon, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Rotation = -10, Size = UDim2.fromScale(0.74, 0.6) }):Play()
+		TweenService0:Create(s, TweenInfo.new(0.15), { Transparency = 0 }):Play()
+	end)
+	b.MouseLeave:Connect(function()
+		TweenService0:Create(icon, TweenInfo.new(0.2), { Rotation = 0, Size = UDim2.fromScale(0.62, 0.52) }):Play()
+		TweenService0:Create(s, TweenInfo.new(0.2), { Transparency = 0.15 }):Play()
+	end)
+	b.Activated:Connect(function()
+		icon.Rotation = 12
+		TweenService0:Create(icon, TweenInfo.new(0.35, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
+	end)
 end
 
 local function layout()
@@ -73,13 +133,16 @@ local function layout()
 		local ib = table.find(ORDER, railKey(b)) or 99
 		return ia < ib
 	end)
-	local step = 50 * s
-	local total = step * #rails
+	local tile = math.floor(84 * s)
+	local gap = math.floor(8 * s)
+	local rows = math.ceil(#rails / 2)
+	local total = rows * (tile + gap) - gap
 	for i, b in rails do
 		if b.Parent then
-			b.Position = UDim2.new(0, 14, 0.5, -total / 2 + (i - 1) * step + 40 * s)
-			b.Size = UDim2.fromOffset(math.floor(150 * s), math.floor(44 * s))
-			b.TextSize = math.floor(19 * s)
+			local col = (i - 1) % 2
+			local row = (i - 1) // 2
+			b.Position = UDim2.new(0, 14 + col * (tile + gap), 0.5, -total / 2 + row * (tile + gap) + 30 * s)
+			b.Size = UDim2.fromOffset(tile, tile)
 			local own = b:FindFirstChildOfClass("UIScale")
 			if own and own.Name == "AutoScale" then own:Destroy() end
 			local col = RAIL_COLORS[railKey(b)] or RAIL_COLORS[b.Text]
