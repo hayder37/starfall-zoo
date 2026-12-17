@@ -1,14 +1,50 @@
 --!strict
--- Traje de astronauta clásico (casco con antena, cuello brillante, mochila de oxígeno con tanques,
--- panel de luces, cinturón, guantes, botas, brazaletes y rodilleras) puesto ENCIMA de la skin de cada
--- jugador: no se quita la ropa, la cara, el pelo ni los colores. El casco crece para que quepan el
--- pelo y los accesorios de la cabeza. Las toberas del propulsor las enciende JetpackClient.
+-- Traje de astronauta completo (como el primero): cuerpo cuadrado y gordito cubierto por un traje
+-- blanco, con casco de cristal con antena, cuello brillante, mochila de oxígeno con tanques, panel de
+-- luces, cinturón, guantes, botas, brazaletes y rodilleras. La cabeza es la del jugador: su cara, su
+-- pelo y sus sombreros se ven dentro del casco. Usa el paquete de animaciones de astronauta de Roblox
+-- (caminar, correr, saltar y caer). Las toberas del propulsor las enciende JetpackClient y la pose del
+-- arma la hace GunPose.
 local Players = game:GetService("Players")
 
 local WHITE = Color3.fromRGB(236, 238, 246)
 local GRAY = Color3.fromRGB(170, 176, 196)
 local DARK = Color3.fromRGB(60, 62, 85)
 local ACCENT = Color3.fromRGB(140, 95, 255)
+
+-- accesorios que se quedan (van dentro del casco)
+local HEAD_TYPES = {
+	[Enum.AccessoryType.Hat] = true, [Enum.AccessoryType.Hair] = true, [Enum.AccessoryType.Face] = true,
+	[Enum.AccessoryType.Eyebrow] = true, [Enum.AccessoryType.Eyelash] = true,
+}
+
+-- un accesorio va en la cabeza si se pega a un punto de la cabeza (pelo, sombrero, cara)
+local HEAD_ATTS = {
+	HairAttachment = true, HatAttachment = true, FaceFrontAttachment = true, FaceCenterAttachment = true,
+}
+local function isHeadAccessory(acc: Instance): boolean
+	if not acc:IsA("Accessory") then return false end
+	if HEAD_TYPES[acc.AccessoryType] then return true end
+	local h = acc:FindFirstChild("Handle")
+	if h then
+		for _, a in h:GetChildren() do
+			if a:IsA("Attachment") and HEAD_ATTS[a.Name] then return true end
+		end
+	end
+	return false
+end
+
+-- paquete de animaciones "Astronaut" de Roblox
+local ANIMS: { [string]: { [string]: number } } = {
+	idle = { Animation1 = 891621366, Animation2 = 891633237 },
+	walk = { WalkAnim = 891667138 },
+	run = { RunAnim = 891636393 },
+	jump = { JumpAnim = 891627522 },
+	fall = { FallAnim = 891617961 },
+	climb = { ClimbAnim = 891609353 },
+	swim = { Swim = 891639666 },
+	swimidle = { SwimIdle = 891663592 },
+}
 
 local function piece(parent: Instance, to: BasePart, props: { [string]: any }, offset: CFrame): BasePart
 	local p = Instance.new("Part")
@@ -34,23 +70,58 @@ local function piece(parent: Instance, to: BasePart, props: { [string]: any }, o
 	return p
 end
 
--- tamaño del casco: la cabeza más el pelo y los accesorios que lleva puestos
+local function setAnimations(char: Model)
+	local animate = char:WaitForChild("Animate", 5)
+	if not animate then return end
+	for group, list in ANIMS do
+		local folder = animate:FindFirstChild(group)
+		if folder then
+			for name, id in list do
+				local a = folder:FindFirstChild(name) :: Animation?
+				if a and a:IsA("Animation") then
+					a.AnimationId = "rbxassetid://" .. id
+				end
+			end
+		end
+	end
+end
+
+-- cuerpo cuadrado y gordito, traje blanco; se queda la cabeza del jugador con pelo y sombreros
+local function suitBody(char: Model, hum: Humanoid)
+	if char:GetAttribute("Suited") then return end
+	char:SetAttribute("Suited", true)
+	local ok, applied = pcall(function()
+		return hum:GetAppliedDescription()
+	end)
+	if not (ok and applied) then return end
+	local desc = applied:Clone()
+	desc.Torso, desc.LeftArm, desc.RightArm, desc.LeftLeg, desc.RightLeg = 0, 0, 0, 0, 0
+	desc.Shirt, desc.Pants, desc.GraphicTShirt = 0, 0, 0
+	desc.BackAccessory, desc.FrontAccessory, desc.ShouldersAccessory, desc.WaistAccessory, desc.NeckAccessory = "", "", "", "", ""
+	desc.HeightScale = 0.92
+	desc.WidthScale = 1.3
+	desc.DepthScale = 1.3
+	desc.HeadScale = 1.1
+	desc.BodyTypeScale = 0
+	desc.ProportionScale = 0
+	desc.TorsoColor, desc.LeftArmColor, desc.RightArmColor, desc.LeftLegColor, desc.RightLegColor = WHITE, WHITE, WHITE, WHITE, WHITE
+	pcall(function()
+		hum:ApplyDescription(desc)
+	end)
+end
+
+-- tamaño del casco: la cabeza más el pelo y los sombreros
 local function helmetSize(char: Model, head: BasePart): (number, number)
 	local hs = math.max(head.Size.X, head.Size.Y, head.Size.Z)
 	local reach = hs * 0.875
 	local top = 0
-	local HEAD_TYPES = {
-		[Enum.AccessoryType.Hat] = true, [Enum.AccessoryType.Hair] = true, [Enum.AccessoryType.Face] = true,
-		[Enum.AccessoryType.Eyebrow] = true, [Enum.AccessoryType.Eyelash] = true,
-	}
 	for _, acc in char:GetChildren() do
-		if acc:IsA("Accessory") and HEAD_TYPES[acc.AccessoryType] then
+		if isHeadAccessory(acc) then
 			local h = acc:FindFirstChild("Handle") :: BasePart?
 			if h then
 				local rel = head.CFrame:PointToObjectSpace(h.Position)
 				if rel.Y > -hs * 0.6 then
-					local ext = rel.Magnitude + math.max(h.Size.X, h.Size.Y, h.Size.Z) * 0.45
-					reach = math.max(reach, ext)
+					reach = math.max(reach, rel.Magnitude + math.max(h.Size.X, h.Size.Y, h.Size.Z) * 0.45)
 					top = math.max(top, rel.Y)
 				end
 			end
@@ -65,6 +136,24 @@ local function dress(char: Model)
 	if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 then
 		return
 	end
+	suitBody(char, hum)
+	setAnimations(char)
+	-- quitar ropa y accesorios que no son de la cabeza
+	for _, c in char:GetChildren() do
+		if c:IsA("Shirt") or c:IsA("Pants") or c:IsA("ShirtGraphic") then
+			c:Destroy()
+		elseif c:IsA("Accessory") and not isHeadAccessory(c) then
+			c:Destroy()
+		end
+	end
+	local bc = char:FindFirstChildOfClass("BodyColors") or Instance.new("BodyColors")
+	bc.TorsoColor3 = WHITE
+	bc.LeftArmColor3 = WHITE
+	bc.RightArmColor3 = WHITE
+	bc.LeftLegColor3 = WHITE
+	bc.RightLegColor3 = WHITE
+	bc.Parent = char
+
 	local head = char:FindFirstChild("Head") :: BasePart?
 	local upper = char:FindFirstChild("UpperTorso") :: BasePart?
 	local lower = char:FindFirstChild("LowerTorso") :: BasePart?
@@ -77,15 +166,16 @@ local function dress(char: Model)
 	suit.Name = "AstronautSuit"
 	suit.Parent = char
 
-	-- Casco de cristal con antena (la cara y el pelo se ven adentro)
+	-- Casco de cristal con antena (la cara, el pelo y los sombreros se ven adentro)
 	local hs = math.max(head.Size.X, head.Size.Y, head.Size.Z)
 	local d, lift = helmetSize(char, head)
+	d = math.max(d, hs * 1.75)
 	piece(suit, head, {
 		Name = "Helmet", Shape = Enum.PartType.Ball, Size = Vector3.one * d,
-		Material = Enum.Material.Glass, Color = Color3.fromRGB(200, 235, 255), Transparency = 0.72, Reflectance = 0.3,
+		Material = Enum.Material.Glass, Color = Color3.fromRGB(200, 235, 255), Transparency = 0.55, Reflectance = 0.35,
 	}, CFrame.new(0, lift, 0))
 	piece(suit, head, {
-		Name = "HelmetShine", Size = Vector3.new(d * 0.16, d * 0.07, 0.05), Color = Color3.new(1, 1, 1), Material = Enum.Material.Neon, Transparency = 0.4,
+		Name = "HelmetShine", Size = Vector3.new(d * 0.16, d * 0.07, 0.05), Color = Color3.new(1, 1, 1), Material = Enum.Material.Neon, Transparency = 0.35,
 	}, CFrame.new(-d * 0.2, lift + d * 0.27, -d * 0.4) * CFrame.Angles(0, math.rad(-25), math.rad(20)))
 	piece(suit, head, {
 		Name = "Antenna", Size = Vector3.new(0.08, hs * 0.55, 0.08), Color = GRAY,
@@ -102,13 +192,13 @@ local function dress(char: Model)
 	-- Cuello del traje
 	local tw = upper.Size.X
 	piece(suit, upper, {
-		Name = "Collar", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.32, math.max(tw * 0.78, d * 0.8), math.max(tw * 0.78, d * 0.8)), Color = WHITE,
+		Name = "Collar", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.32, tw * 0.78, tw * 0.78), Color = WHITE,
 	}, CFrame.new(0, upper.Size.Y * 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)))
 	piece(suit, upper, {
-		Name = "CollarGlow", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.1, math.max(tw * 0.8, d * 0.82), math.max(tw * 0.8, d * 0.82)), Color = ACCENT, Material = Enum.Material.Neon,
+		Name = "CollarGlow", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.1, tw * 0.8, tw * 0.8), Color = ACCENT, Material = Enum.Material.Neon,
 	}, CFrame.new(0, upper.Size.Y * 0.5 - 0.12, 0) * CFrame.Angles(0, 0, math.rad(90)))
 
-	-- Mochila de oxígeno con tanques y toberas del propulsor
+	-- Mochila de oxígeno con tanques y toberas
 	local back = upper.Size.Z * 0.5
 	piece(suit, upper, {
 		Name = "Pack", Size = Vector3.new(tw * 0.82, upper.Size.Y * 0.95, 0.55), Color = WHITE,
