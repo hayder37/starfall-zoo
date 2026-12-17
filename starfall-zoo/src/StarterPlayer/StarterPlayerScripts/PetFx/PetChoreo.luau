@@ -1991,13 +1991,13 @@ defs.Singular = {
 }
 
 
-function Choreo.has(id: string): boolean
-	return defs[id] ~= nil and rigsFolder:FindFirstChild(id) ~= nil
+function Choreo.has(id: string, rig: string?): boolean
+	return defs[id] ~= nil and (rigsFolder:FindFirstChild(rig or id) ~= nil or rigsFolder:FindFirstChild(id) ~= nil)
 end
 
 function Choreo.run(H: any, rarity: any, pet: BasePart, start: Vector3, isOwner: boolean, billboard: BillboardGui, delay: number)
-	local def = defs[rarity.id]
-	local template = rigsFolder:FindFirstChild(rarity.id) :: Model
+	local def = defs[rarity.choreo or rarity.id]
+	local template = (rigsFolder:FindFirstChild(rarity.rig or rarity.id) or rigsFolder:FindFirstChild(rarity.id)) :: Model
 	local rig = template:Clone()
 	local span = (template:GetAttribute("Span") :: number?) or (template:GetAttribute("Height") :: number?) or 3
 	local K = def.span / span

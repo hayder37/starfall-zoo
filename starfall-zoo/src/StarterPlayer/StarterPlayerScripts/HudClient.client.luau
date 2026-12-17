@@ -608,7 +608,7 @@ renderers.pets = function()
 		if i <= 60 then
 			showcase(card, if mut then mut.color else r.color, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 58, if pet.egg then 0.8 else 0.62, i > 18)
 		end
-		local title = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature
+		local title = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. (pet.name or r.creature)
 		local name = label(card, title, 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
 		name.Position = UDim2.fromOffset(10, 72)
 		name.Size = UDim2.new(1, -20, 0, 18)
@@ -751,7 +751,7 @@ renderers.market = function()
 			stroke(card, if mut then mut.color else r.color, 1.5)
 			card.Parent = body
 			showcase(card, if mut then mut.color else r.color, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 120, if pet.egg then 1.05 else 0.85, n > 12)
-			local name = label(card, if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature, 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
+			local name = label(card, if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. (pet.name or r.creature), 15, if mut then mut.color else r.color, Enum.Font.GothamBlack)
 			name.Position = UDim2.fromOffset(10, 134)
 			name.Size = UDim2.new(1, -20, 0, 18)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
@@ -1261,9 +1261,25 @@ local playBase, playAt = 0, os.clock()
 local function playNow(): number
 	return playBase + (os.clock() - playAt)
 end
+local giftButtons: { TextButton } = {}
+local function updateGifts()
+	if not state then return end
+	giftPanel.sub.Text = string.format("Tiempo jugado hoy: %s  •  Saltarte un día no reinicia nada", mmss(playNow()))
+	for i, g in Eco.GIFTS do
+		local b = giftButtons[i]
+		if b and b.Parent then
+			local claimed = state.gifts[tostring(i)] == true
+			local ready = not claimed and playNow() >= g.minutes * 60
+			b.Text = if claimed then "Reclamado" elseif ready then "¡Reclamar!" else mmss(g.minutes * 60 - playNow())
+			b.BackgroundColor3 = if ready then GREEN else BG
+			b.TextColor3 = if ready then Color3.fromRGB(25, 20, 40) else MUTED
+		end
+	end
+end
 renderers.gifts = function()
 	if not state then return end
 	local body = giftPanel.body
+	table.clear(giftButtons)
 	for _, c in body:GetChildren() do
 		if c:IsA("Frame") then c:Destroy() end
 	end
@@ -1294,12 +1310,14 @@ renderers.gifts = function()
 		b.AnchorPoint = Vector2.new(1, 0.5)
 		b.Position = UDim2.new(1, -12, 0.5, 0)
 		b.Size = UDim2.fromOffset(150, 46)
+		giftButtons[i] = b
 		b.Activated:Connect(function()
-			if ready then
+			if state and not state.gifts[tostring(i)] and playNow() >= g.minutes * 60 then
 				act({ a = "gift", n = i })
 			end
 		end)
 	end
+	updateGifts()
 end
 
 upgradesBtn.Activated:Connect(function() openPanel("upgrades") end)
@@ -1459,9 +1477,9 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		local r = Rarities.byId[n.r]
 		local mut = n.m and Eco.MUT_BY_ID[n.m]
 		if mut then
-			toast(string.format("¡MUTACIÓN %s! %s produce x%d", string.upper(mut.name), r.creature, mut.mult), mut.color, true)
+			toast(string.format("¡MUTACIÓN %s! %s produce x%d", string.upper(mut.name), n.name or r.creature, mut.mult), mut.color, true)
 		else
-			toast(if n.toBag then r.creature .. " nació: tu corral está lleno, va a tu mochila" else r.creature .. " ya camina por tu corral", r.color)
+			toast(if n.toBag then (n.name or r.creature) .. " nació: tu corral está lleno, va a tu mochila" else "¡Nació " .. (n.name or r.creature) .. "! Ya camina por tu corral", r.color)
 		end
 	elseif kind == "bought" then
 		toast("Compraste " .. n.name .. " (está en tu mochila)", GOLD)
@@ -1472,7 +1490,7 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		local mut = n.m and Eco.MUT_BY_ID[n.m]
 		if mut then
 			task.delay(3, function()
-				toast(string.format("¡MUTACIÓN %s! %s produce x%d", string.upper(mut.name), r.creature, mut.mult), mut.color, true)
+				toast(string.format("¡MUTACIÓN %s! %s produce x%d", string.upper(mut.name), n.name or r.creature, mut.mult), mut.color, true)
 			end)
 		end
 		if n.sold and n.sold > 0 then
@@ -1602,7 +1620,7 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 			giftBadge.Visible = any
 			if openName == "gifts" then
-				renderers.gifts()
+				updateGifts()
 			end
 			-- meteorito gigante
 			if openName == "market" and state.marketAt then

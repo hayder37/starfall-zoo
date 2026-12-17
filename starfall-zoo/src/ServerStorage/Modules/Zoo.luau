@@ -9,7 +9,10 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local Zoo = {}
 
 local LANDS = 8
-local RING = 320 -- distancia del centro del mapa a cada corral (más cerca de la base)
+local RING = 255 -- distancia del centro del mapa a cada corral (cerca de la base)
+-- Zona de impacto propia detrás de cada corral: ahí caen los meteoritos del dueño, con su suerte
+local ZONE_START, ZONE_DEPTH, ZONE_WIDTH = 92, 140, 170
+Zoo.ZONE_DEPTH, Zoo.ZONE_WIDTH = ZONE_DEPTH, ZONE_WIDTH
 Zoo.RING = RING
 Zoo.LANDS = LANDS
 Zoo.HOUSE_R = 10
@@ -149,7 +152,8 @@ local function buildFence(l: Land)
 			end
 		end
 	end
-	for gi, ga in gates do
+	-- (sin arcos propios: la puerta es la de la cúpula)
+	for gi, ga in {} do
 		local dir = Vector3.new(math.cos(ga), 0, math.sin(ga))
 		local gate = c + dir * R
 		local side = dir:Cross(Vector3.yAxis)
@@ -208,17 +212,29 @@ function Zoo.buildDome(parent: Instance, c: Vector3, R: number, gaps: { number }
 		local r = rr or R
 		return c + Vector3.new(math.cos(a) * math.cos(phi) * r, math.sin(phi) * r, math.sin(a) * math.cos(phi) * r)
 	end
+	-- nada de la estructura cruza las puertas: se saltan los tramos bajos frente a cada entrada
+	local doorH = math.min(14, R * 0.5) + 2
+	local doorHalf = 8.5 / R
 	local ribs = 12 + (if L >= 3 then 4 else 0)
 	for k = 0, ribs - 1 do
 		local a = k / ribs * math.pi * 2
+		local atDoor = nearGate(a, gaps or {}, doorHalf)
 		for j = 0, 8 do
-			seg(onDome(a, j / 9 * (math.pi / 2) * 0.93), onDome(a, (j + 1) / 9 * (math.pi / 2) * 0.93))
+			local p = onDome(a, j / 9 * (math.pi / 2) * 0.93)
+			local q = onDome(a, (j + 1) / 9 * (math.pi / 2) * 0.93)
+			if not (atDoor and math.min(p.Y, q.Y) - c.Y < doorH) then
+				seg(p, q)
+			end
 		end
 	end
 	local lats = if L >= 2 then { 0.22, 0.5, 0.8, 1.1 } else { 0.32, 0.72, 1.1 }
 	for _, phi in lats do
+		local low = math.sin(phi) * R < doorH
 		for k = 0, 31 do
-			seg(onDome(k / 32 * math.pi * 2, phi), onDome((k + 1) / 32 * math.pi * 2, phi), thick * 0.75)
+			local mid = (k + 0.5) / 32 * math.pi * 2
+			if not (low and nearGate(mid, gaps or {}, doorHalf + math.pi / 32)) then
+				seg(onDome(k / 32 * math.pi * 2, phi), onDome((k + 1) / 32 * math.pi * 2, phi), thick * 0.75)
+			end
 		end
 	end
 	local top = part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(thick * 1.4, R * 0.24, R * 0.24), CFrame = CFrame.new(c + Vector3.new(0, R * 0.995, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = frame, CanQuery = false })
@@ -683,10 +699,115 @@ function Zoo.build()
 		model:SetAttribute("Radius", Economy.corralRadius(1))
 		shape(l)
 		buildHouse(l)
+		buildZone(l)
 		model.Parent = folder
 		lands[i] = l
 	end
 	folder.Parent = workspace
+end
+
+-- ===== Zona de impacto (con líneas de peligro) =====
+local function zoneCF(l: Land): CFrame
+	local out = -l.toHub
+	local zc = Vector3.new(l.center.X, 1.6, l.center.Z) + out * (ZONE_START + ZONE_DEPTH / 2)
+	return CFrame.lookAt(zc, zc + out)
+end
+
+function Zoo.zoneOf(player: Player): CFrame?
+	local l = byPlayer[player]
+	return if l then zoneCF(l) else nil
+end
+
+function Zoo.inAnyZone(pos: Vector3, margin: number?): boolean
+	local m = margin or 0
+	for _, l in lands do
+		local cf = zoneCF(l)
+		local rel = cf:PointToObjectSpace(Vector3.new(pos.X, cf.Y, pos.Z))
+		if math.abs(rel.X) < ZONE_WIDTH / 2 + m and math.abs(rel.Z) < ZONE_DEPTH / 2 + m then
+			return true
+		end
+	end
+	return false
+end
+
+local zoneLabels: { [number]: { TextLabel } } = {}
+function setZoneOwner(l: Land, name: string?)
+	for _, t in zoneLabels[l.index] or {} do
+		t.Text = if name then "de " .. name .. "  •  solo el dueño los rompe" else "Libre"
+	end
+end
+
+function buildZone(l: Land)
+	local old = l.model:FindFirstChild("Zone")
+	if old then old:Destroy() end
+	local f = Instance.new("Folder")
+	f.Name = "Zone"
+	f.Parent = l.model
+	local cf = zoneCF(l)
+	local hw, hd = ZONE_WIDTH / 2, ZONE_DEPTH / 2
+	local YELLOW, BLACK = Color3.fromRGB(255, 205, 40), Color3.fromRGB(32, 28, 44)
+	local function stripe(a: Vector3, b: Vector3)
+		local len = (b - a).Magnitude
+		local n = math.floor(len / 5)
+		for k = 0, n - 1 do
+			local p = a:Lerp(b, (k + 0.5) / n)
+			local s = block(f, CFrame.lookAt(p + Vector3.new(0, 0.3, 0), b + Vector3.new(0, 0.3, 0)), Vector3.new(2.2, 0.6, len / n), if k % 2 == 0 then YELLOW else BLACK)
+			s.Material = Enum.Material.Plastic
+			s.TopSurface = Enum.SurfaceType.Studs
+			s.CanQuery = false
+		end
+	end
+	local c1 = cf:PointToWorldSpace(Vector3.new(-hw, 0, -hd))
+	local c2 = cf:PointToWorldSpace(Vector3.new(hw, 0, -hd))
+	local c3 = cf:PointToWorldSpace(Vector3.new(hw, 0, hd))
+	local c4 = cf:PointToWorldSpace(Vector3.new(-hw, 0, hd))
+	stripe(c1, c2)
+	stripe(c2, c3)
+	stripe(c3, c4)
+	stripe(c4, c1)
+	for _, c in { c1, c2, c3, c4 } do
+		local post = block(f, CFrame.new(c + Vector3.new(0, 2.5, 0)), Vector3.new(1.6, 5, 1.6), BLACK)
+		post.CanQuery = false
+		local lamp = block(f, CFrame.new(c + Vector3.new(0, 5.4, 0)), Vector3.new(1.8, 0.8, 1.8), YELLOW, Enum.Material.Neon)
+		lamp.CanQuery = false
+		light(lamp, YELLOW, 14, 0.8)
+	end
+	-- cartel en el borde que mira al corral (se lee de los dos lados)
+	local near = cf:PointToWorldSpace(Vector3.new(0, 0, hd))
+	for _, s in { -1, 1 } do
+		local post = block(f, CFrame.new(near + cf.RightVector * s * 9 + Vector3.new(0, 3.5, 0)), Vector3.new(1, 7, 1), BLACK)
+		post.CanQuery = false
+	end
+	local boardPos = near + Vector3.new(0, 8.5, 0)
+	local board = block(f, CFrame.lookAt(boardPos, boardPos + cf.LookVector), Vector3.new(22, 5, 0.6), BLACK)
+	board.CanQuery = false
+	local labels = {}
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = face
+		sg.CanvasSize = Vector2.new(440, 100)
+		sg.LightInfluence = 0
+		sg.Parent = board
+		local t = Instance.new("TextLabel")
+		t.Size = UDim2.new(1, 0, 0.6, 0)
+		t.BackgroundTransparency = 1
+		t.Font = Enum.Font.FredokaOne
+		t.TextScaled = true
+		t.TextColor3 = YELLOW
+		t.Text = "⚠ ZONA DE IMPACTO"
+		t.Parent = sg
+		local o = Instance.new("TextLabel")
+		o.Position = UDim2.fromScale(0, 0.6)
+		o.Size = UDim2.new(1, 0, 0.36, 0)
+		o.BackgroundTransparency = 1
+		o.Font = Enum.Font.FredokaOne
+		o.TextScaled = true
+		o.TextColor3 = Color3.new(1, 1, 1)
+		o.Text = "Libre"
+		o.Parent = sg
+		table.insert(labels, o)
+	end
+	zoneLabels[l.index] = labels
 end
 
 -- incubadoras en círculo sobre la plataforma central
@@ -710,6 +831,7 @@ function Zoo.assign(player: Player): number?
 			l.owner = player
 			byPlayer[player] = l
 			l.sign.Text = "Corral de " .. player.DisplayName
+			setZoneOwner(l, player.DisplayName)
 			l.model:SetAttribute("OwnerId", player.UserId)
 			player:SetAttribute("ZooIndex", l.index)
 			local arch = hubArch(l)
@@ -730,6 +852,7 @@ function Zoo.release(player: Player)
 	byPlayer[player] = nil
 	l.owner = nil
 	l.sign.Text = "Corral libre"
+	setZoneOwner(l, nil)
 	l.sub.Text = ""
 	l.model:SetAttribute("OwnerId", nil)
 	l.petsFolder:ClearAllChildren()
@@ -763,8 +886,9 @@ local function label(parent: BasePart, text: string, color: Color3, offsetY: num
 	return t
 end
 
-local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame): Model?
-	local template = ReplicatedStorage.Assets.PetRigs:FindFirstChild(rarity.id) :: Model?
+local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame, sp: string?): Model?
+	local info = Rarities.pet(rarity.id, sp)
+	local template = (ReplicatedStorage.Assets.PetRigs:FindFirstChild(info.key) or ReplicatedStorage.Assets.PetRigs:FindFirstChild(rarity.id)) :: Model?
 	if not template then
 		return nil
 	end
@@ -798,7 +922,7 @@ local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame):
 	rig:SetAttribute("Wander", true)
 	if body then
 		local mut = mutation and Economy.MUT_BY_ID[mutation]
-		label(body, string.format("%s%s\n%s/s", if mut then mut.name .. " " else "", rarity.creature, Economy.format(Economy.petCps(rarity.tier, mutation))),
+		label(body, string.format("%s%s\n%s/s", if mut then mut.name .. " " else "", info.creature, Economy.format(Economy.petCps(rarity.tier, mutation))),
 			if mut then mut.color else rarity.color, PET_HEIGHT * 0.75 + lift)
 		if mut then
 			local att = Instance.new("Attachment")
@@ -885,7 +1009,7 @@ function Zoo.render(player: Player, items: { any }, slots: number, cps: number, 
 		elseif it.slot and not it.hatching then
 			placed += 1
 			local r = Rarities.byId[it.r]
-			local rig = r and buildPet(r, it.m, petStart(l, it.id))
+			local rig = r and buildPet(r, it.m, petStart(l, it.id), (it :: any).sp)
 			if rig then
 				rig.Name = it.id
 				rig:SetAttribute("Home", l.center)
@@ -953,6 +1077,9 @@ end
 function Zoo.isWild(pos: Vector3, margin: number?): boolean
 	local m = margin or 0
 	local flat = Vector3.new(pos.X, 0, pos.Z)
+	if Zoo.inAnyZone(flat, m) then
+		return false
+	end
 	local d = flat.Magnitude
 	if d < 112 + m or d > 625 - m then
 		return false

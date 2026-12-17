@@ -464,7 +464,9 @@ end
 -- ===== Utilidades de animación =====
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
-groundParams.FilterDescendantsInstances = { workspace.Terrain, workspace:WaitForChild("Moon"):WaitForChild("Floor") }
+-- suelo = todo lo sólido: piso de la Luna, césped y plataforma del corral, piso de la base
+groundParams.FilterDescendantsInstances = { workspace.Terrain, workspace:WaitForChild("Moon"):WaitForChild("Floor"), workspace:WaitForChild("Zoos"), workspace:WaitForChild("Hub") }
+groundParams.RespectCanCollide = true
 
 local function groundBelow(pos: Vector3): number
 	local hit = workspace:Raycast(pos + Vector3.new(0, 4, 0), Vector3.new(0, -80, 0), groundParams)
@@ -593,14 +595,14 @@ local H = {
 
 -- ===== Mascota que sale del huevo =====
 local function spawnPet(rarity: Rarities.Rarity, position: Vector3, ownerName: string, ownerUserId: number)
-	local template = petsFolder:FindFirstChild(rarity.id) :: MeshPart?
+	local template = (petsFolder:FindFirstChild(rarity.id) or petsFolder:FindFirstChild((rarity :: any).choreo or "") or petsFolder:FindFirstChildWhichIsA("BasePart")) :: MeshPart?
 	if not template then
 		return
 	end
 	local tier = rarity.tier
 	local isOwner = ownerUserId == player.UserId
 	local colors = rarityColors(rarity)
-	local custom = Choreo.has(rarity.id) -- cada mascota con esqueleto tiene su propia coreografía
+	local custom = Choreo.has((rarity :: any).choreo or rarity.id, (rarity :: any).rig) -- cada mascota con esqueleto tiene su propia coreografía
 
 	local pet = template:Clone()
 	local baseSize = template.Size * ((3 + tier * 0.4) / template.Size.Y)
@@ -773,10 +775,13 @@ local function spawnPet(rarity: Rarities.Rarity, position: Vector3, ownerName: s
 	end)
 end
 
-hatchFx.OnClientEvent:Connect(function(rarityId: string, position: Vector3, ownerName: string, ownerUserId: number?)
+hatchFx.OnClientEvent:Connect(function(rarityId: string, position: Vector3, ownerName: string, ownerUserId: number?, _mut: string?, sp: string?)
 	local rarity = Rarities.byId[rarityId]
 	if rarity then
-		spawnPet(rarity, position, ownerName, ownerUserId or 0)
+		-- la especie que tocó (nombre y modelo propios, coreografía de su rareza)
+		local info = Rarities.pet(rarityId, sp)
+		local view = setmetatable({ creature = info.creature, species = info.species, rig = info.key }, { __index = rarity })
+		spawnPet(view :: any, position, ownerName, ownerUserId or 0)
 	end
 end)
 

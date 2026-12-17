@@ -123,14 +123,14 @@ revealScale.Parent = reveal
 
 local hint = Instance.new("TextLabel")
 hint.AnchorPoint = Vector2.new(0.5, 1)
-hint.Position = UDim2.new(0.5, 0, 1, -20)
-hint.Size = UDim2.fromOffset(760, 30)
+hint.Position = UDim2.new(0.5, 0, 1, -112)
+hint.Size = UDim2.fromOffset(760, 26)
 hint.BackgroundTransparency = 1
 hint.Font = Enum.Font.Gotham
-hint.TextSize = 18
+hint.TextSize = 15
 hint.TextColor3 = Color3.fromRGB(210, 210, 235)
 hint.TextStrokeTransparency = 0.6
-hint.Text = "Acércate a un meteorito caído y mantén clic (o toca) para romperlo con el Rompeestrellas"
+hint.Text = "Acércate a un meteorito caído y mantén clic (o toca) para romperlo con tu arma"
 hint.Parent = gui
 
 local oddsButton = Instance.new("TextButton")

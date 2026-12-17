@@ -11,7 +11,9 @@ export type Rarity = {
 	creature: string, -- nombre de la mascota
 	species: string, -- qué animal es
 	desc: string, -- texto del Índice
+	choreo: string?, -- coreografía de nacimiento que usa (si no tiene propia)
 }
+export type PetInfo = { key: string, creature: string, species: string, desc: string }
 
 local Rarities = {}
 
@@ -34,11 +36,52 @@ Rarities.list = {
 		creature = "Galaxifénix", species = "Fénix galáctico", desc = "Cada pluma es una galaxia. Renace cada vez que una estrella explota." },
 	{ id = "Singular", name = "Singular", weight = 0.0001, color = Color3.fromRGB(255, 255, 255), tier = 9,
 		creature = "Singularis", species = "Gato agujero negro", desc = "Nadie sabe qué hay dentro de él. Ni siquiera la luz se le escapa." },
+	{ id = "Divine", name = "Divina", weight = 0.00002, color = Color3.fromRGB(255, 236, 150), tier = 10,
+		creature = "Serafín", species = "León alado divino", desc = "Lleva un halo de oro. Donde aterriza, el polvo lunar se vuelve luz.", choreo = "Mythic" },
+	{ id = "Primordial", name = "Primordial", weight = 0.000004, color = Color3.fromRGB(190, 110, 255), tier = 11,
+		creature = "Titanébula", species = "Oso titán de nebulosa", desc = "Nació antes que las estrellas. Su pelaje es la nebulosa donde nacen.", choreo = "Legendary" },
 } :: { Rarity }
+
+-- Más de una mascota por rareza: el huevo de una rareza puede dar cualquiera de sus especies.
+-- Cada especie nueva usa el mismo tipo de cuerpo que la original (mismas animaciones).
+Rarities.extra = {
+	Common = { { key = "Common_2", creature = "Hamstelar", species = "Hámster estelar", desc = "Guarda polvo de estrellas en los cachetes para el viaje." } },
+	Uncommon = { { key = "Uncommon_2", creature = "Ajolunar", species = "Ajolote lunar", desc = "Siempre sonríe. Nada en los charcos de polvo lunar." } },
+	Rare = { { key = "Rare_2", creature = "Mapacometa", species = "Mapache cometa", desc = "Roba trocitos de meteorito y los esconde en su cola brillante." } },
+	Epic = { { key = "Epic_2", creature = "Tigrebulosa", species = "Tigre nebular", desc = "Sus rayas son nubes de gas que brillan en la oscuridad." } },
+	Legendary = { { key = "Legendary_2", creature = "Cristaciervo", species = "Ciervo de cristal", desc = "Sus astas de cristal dorado atrapan la luz de mil soles." } },
+	Mythic = { { key = "Mythic_2", creature = "Grifostral", species = "Grifo galáctico", desc = "Mitad águila, mitad león. Vuela de galaxia en galaxia." } },
+	Celestial = { { key = "Celestial_2", creature = "Mantastral", species = "Mantarraya celestial", desc = "Planea entre las estrellas como si fueran olas." } },
+	Cosmic = { { key = "Cosmic_2", creature = "Buhónix", species = "Búho cósmico", desc = "Ve todo el universo con sus ojos de galaxia." } },
+	Singular = { { key = "Singular_2", creature = "Zorruántico", species = "Zorro cuántico", desc = "Está en dos lugares a la vez. Nadie sabe cuál es el real." } },
+} :: { [string]: { PetInfo } }
 
 Rarities.byId = {} :: { [string]: Rarity }
 for _, r in Rarities.list do
 	Rarities.byId[r.id] = r
+end
+
+-- Especies de una rareza (la original primero)
+function Rarities.speciesList(rarityId: string): { PetInfo }
+	local r = Rarities.byId[rarityId]
+	if not r then return {} end
+	local list: { PetInfo } = { { key = r.id, creature = r.creature, species = r.species, desc = r.desc } }
+	for _, e in Rarities.extra[rarityId] or {} do
+		table.insert(list, e)
+	end
+	return list
+end
+function Rarities.pet(rarityId: string, key: string?): PetInfo
+	local list = Rarities.speciesList(rarityId)
+	for _, e in list do
+		if e.key == key then return e end
+	end
+	return list[1] or { key = rarityId, creature = rarityId, species = "", desc = "" }
+end
+function Rarities.rollSpecies(rng: Random, rarityId: string): string
+	local list = Rarities.speciesList(rarityId)
+	if #list == 0 then return rarityId end
+	return list[rng:NextInteger(1, #list)].key
 end
 
 -- luck: multiplica el peso de las rarezas Rara (tier 3) y superiores; minTier: descarta las menores
@@ -88,6 +131,8 @@ local aliases = {
 	celestial = "Celestial",
 	cosmica = "Cosmic", ["cósmica"] = "Cosmic", cosmico = "Cosmic", ["cósmico"] = "Cosmic", cosmic = "Cosmic",
 	singular = "Singular",
+	divina = "Divine", divino = "Divine", divine = "Divine",
+	primordial = "Primordial",
 }
 function Rarities.fromText(text: string): Rarity?
 	local key = string.lower((text:gsub("%s+", "")))

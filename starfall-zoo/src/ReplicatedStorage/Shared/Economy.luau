@@ -4,7 +4,7 @@ local Economy = {}
 
 -- Monedas por segundo de cada criatura según su rareza (tier 1..9)
 -- curva más suave: cada rareza vale ~2,3x la anterior (antes saltaba hasta 4x)
-Economy.CPS = { 1, 2, 5, 11, 25, 60, 140, 330, 800 }
+Economy.CPS = { 1, 2, 5, 11, 25, 60, 140, 330, 800, 1900, 4500 }
 
 -- Mutaciones: se deciden al conseguir el huevo y se descubren al nacer
 Economy.MUTATIONS = {
@@ -32,12 +32,15 @@ end
 
 -- Armas: se compran en la Armería Estelar (centro). Cada una mejora mucho a la anterior.
 Economy.WEAPONS = {
-	{ id = "scrap", name = "Pistola de Chatarra", price = 0, damage = 1, cooldown = 0.32, range = 34, color = Color3.fromRGB(150, 110, 80), desc = "Un tubo oxidado con cinta. Algo es algo." },
-	{ id = "lunar", name = "Pistola Lunar", price = 2500, damage = 3, cooldown = 0.3, range = 40, color = Color3.fromRGB(120, 220, 255), desc = "Ligera y fiable." },
-	{ id = "nebula", name = "Blaster Nebular", price = 30000, damage = 8, cooldown = 0.28, range = 46, color = Color3.fromRGB(200, 110, 255), desc = "Dispara energía de nebulosa." },
-	{ id = "comet", name = "Rifle Cometa", price = 300000, damage = 22, cooldown = 0.26, range = 52, color = Color3.fromRGB(255, 150, 60), desc = "Largo alcance y mucha fuerza." },
-	{ id = "nova", name = "Cañón Supernova", price = 3000000, damage = 60, cooldown = 0.24, range = 58, color = Color3.fromRGB(255, 220, 90), desc = "Revienta meteoritos raros." },
-	{ id = "galaxy", name = "Destructor Galáctico", price = 30000000, damage = 160, cooldown = 0.22, range = 64, color = Color3.fromRGB(150, 90, 255), desc = "El arma definitiva del espacio." },
+	{ id = "scrap", name = "Blaster de Chatarra", price = 0, damage = 1, cooldown = 0.32, range = 34, color = Color3.fromRGB(240, 150, 70), desc = "Hecho con piezas viejas. Algo es algo." },
+	{ id = "lunar", name = "Blaster Lunar", price = 1500, damage = 2, cooldown = 0.3, range = 38, color = Color3.fromRGB(120, 220, 255), desc = "Ligero, blanco y fiable." },
+	{ id = "nebula", name = "Blaster Nebular", price = 7500, damage = 4, cooldown = 0.29, range = 42, color = Color3.fromRGB(200, 110, 255), desc = "Dispara energía de nebulosa." },
+	{ id = "comet", name = "Blaster Cometa", price = 35000, damage = 8, cooldown = 0.28, range = 46, color = Color3.fromRGB(255, 150, 60), desc = "Rápido como una cola de cometa." },
+	{ id = "aurora", name = "Blaster Aurora", price = 150000, damage = 15, cooldown = 0.27, range = 50, color = Color3.fromRGB(90, 235, 190), desc = "Plasma verde que derrite la roca." },
+	{ id = "nova", name = "Blaster Supernova", price = 600000, damage = 28, cooldown = 0.26, range = 54, color = Color3.fromRGB(255, 210, 80), desc = "Calor de una estrella que explota." },
+	{ id = "pulsar", name = "Blaster Púlsar", price = 2500000, damage = 50, cooldown = 0.25, range = 58, color = Color3.fromRGB(110, 170, 255), desc = "Pulsos de una estrella de neutrones." },
+	{ id = "galaxy", name = "Blaster Galáctico", price = 10000000, damage = 90, cooldown = 0.23, range = 62, color = Color3.fromRGB(150, 90, 255), desc = "Una galaxia entera en cada disparo." },
+	{ id = "blackhole", name = "Blaster Agujero Negro", price = 40000000, damage = 160, cooldown = 0.22, range = 66, color = Color3.fromRGB(120, 60, 200), desc = "El definitivo: se traga los meteoritos." },
 }
 Economy.WEAPON_BY_ID = {}
 for i, w in Economy.WEAPONS do
@@ -87,13 +90,13 @@ end
 -- Corral (tu terreno): las mascotas viven y caminan libres adentro. Se agranda pagando.
 Economy.DOME = {
 	{ radius = 38, slots = 6 },
-	{ radius = 48, slots = 10, cost = 1500 },
-	{ radius = 58, slots = 15, cost = 9000 },
-	{ radius = 70, slots = 21, cost = 50000 },
-	{ radius = 84, slots = 28, cost = 250000 },
-	{ radius = 100, slots = 36, cost = 1200000 },
+	{ radius = 46, slots = 10, cost = 1500 },
+	{ radius = 54, slots = 15, cost = 9000 },
+	{ radius = 62, slots = 21, cost = 50000 },
+	{ radius = 70, slots = 28, cost = 250000 },
+	{ radius = 78, slots = 36, cost = 1200000 },
 }
-Economy.LAND_RADIUS = 110 -- radio máximo posible del corral
+Economy.LAND_RADIUS = 88 -- radio máximo posible del corral
 function Economy.corralRadius(level: number): number
 	return Economy.DOME[math.clamp(level, 1, #Economy.DOME)].radius
 end
@@ -122,9 +125,9 @@ Economy.MAX_ITEMS = 200 -- tope de seguridad del inventario total
 
 -- Huevos: segundos de incubación, por nivel de rareza
 -- más espera: las rarezas altas tardan varios minutos (se ve la cuenta regresiva en la incubadora)
-Economy.INCUBATE = { 20, 35, 60, 90, 150, 240, 360, 480, 600 }
+Economy.INCUBATE = { 20, 35, 60, 90, 150, 240, 360, 480, 600, 720, 900 }
 -- duración aproximada de la animación de nacimiento
-Economy.HATCH_SHOW = { 4, 4.5, 5, 6, 7, 8.5, 10, 11.5, 14 }
+Economy.HATCH_SHOW = { 4, 4.5, 5, 6, 7, 8.5, 10, 11.5, 14, 14, 14 }
 Economy.EGG_SELL = 0.5 -- un huevo vale la mitad que la mascota
 
 -- Tienda de huevos del centro (se renueva)
@@ -158,6 +161,7 @@ Economy.MILESTONES = {
 	{ species = 6, slots = 2, coins = 15000, title = "Cazador estelar" },
 	{ species = 8, slots = 2, coins = 150000, title = "Leyenda cósmica" },
 	{ species = 9, slots = 3, coins = 1000000, title = "Dueño de la singularidad" },
+	{ species = 11, slots = 4, coins = 10000000, title = "Leyenda primordial" },
 }
 
 -- Meteorito gigante (evento de servidor), en segundos

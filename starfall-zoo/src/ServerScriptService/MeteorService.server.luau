@@ -1236,15 +1236,16 @@ shootRemote.OnServerEvent:Connect(function(player: Player, target: unknown)
 end)
 
 -- ===== Aparición =====
-local function isFree(pos: Vector3): boolean
+local function isFree(pos: Vector3, spacing: number?): boolean
+	local sp = spacing or 45
 	for _, cr in activeCraters do
-		if Vector3.new(cr.c.X - pos.X, 0, cr.c.Z - pos.Z).Magnitude < cr.r + 22 then
+		if Vector3.new(cr.c.X - pos.X, 0, cr.c.Z - pos.Z).Magnitude < cr.r + (if spacing then 4 else 22) then
 			return false
 		end
 	end
 	for _, m in meteorFolder:GetChildren() do
 		local target = m:GetAttribute("Target")
-		if typeof(target) == "Vector3" and (Vector3.new(target.X, 0, target.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude < 45 then
+		if typeof(target) == "Vector3" and (Vector3.new(target.X, 0, target.Z) - Vector3.new(pos.X, 0, pos.Z)).Magnitude < sp then
 			return false
 		end
 	end
@@ -1260,17 +1261,18 @@ local function clampToArena(pos: Vector3): Vector3
 end
 
 -- Posición para un meteorito en el terreno privado de "owner" (anillo entre cúpula y borde)
+-- Los meteoritos propios caen en la zona de impacto detrás del corral del dueño
+local Zoo = require(game:GetService("ServerStorage"):WaitForChild("Modules"):WaitForChild("Zoo"))
 local function candidateFor(owner: Player): Vector3?
-	local root = owner.Character and owner.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
+	local zcf = Zoo.zoneOf(owner)
+	if not zcf then
 		return nil
 	end
-	for _ = 1, 16 do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local dist = rng:NextNumber(Config.NEAR_MIN * 0.8, Config.NEAR_MAX)
-		local p = root.Position + Vector3.new(math.cos(a) * dist, 0, math.sin(a) * dist)
+	local hw, hd = Zoo.ZONE_WIDTH / 2 - 24, Zoo.ZONE_DEPTH / 2 - 24
+	for _ = 1, 20 do
+		local p = zcf:PointToWorldSpace(Vector3.new(rng:NextNumber(-hw, hw), 0, rng:NextNumber(-hd, hd)))
 		local pos = Vector3.new(p.X, 0, p.Z)
-		if Economy.isWild(pos, 34) and isFree(pos) then
+		if isFree(pos, 30) then
 			return pos
 		end
 	end
@@ -1444,9 +1446,8 @@ task.spawn(function()
 			end
 		end
 		for _, p in Players:GetPlayers() do
-			local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			-- solo en la zona salvaje (fuera de corrales y de la base central)
-			if not root or not Economy.isWild(root.Position) then
+			-- cada jugador con corral tiene su zona de impacto llena de meteoritos propios
+			if not Zoo.zoneOf(p) then
 				continue
 			end
 			local max = Economy.maxMeteors(p) * (if storm then 2 else 1)
@@ -1466,7 +1467,7 @@ task.spawn(function()
 		local landAt = workspace:GetServerTimeNow() + Eco.GIANT_WARNING
 		-- Cae fuera de la base central, en el espacio libre entre dos corrales
 		local a = rng:NextInteger(0, 7) / 8 * math.pi * 2
-		local spot = Vector3.new(math.cos(a) * 175, 0, math.sin(a) * 175)
+		local spot = Vector3.new(math.cos(a) * 400, 0, math.sin(a) * 400)
 		workspace:SetAttribute("GiantAt", landAt)
 		workspace:SetAttribute("GiantSpot", spot)
 		local sign = workspace.Hub:FindFirstChild("GiantSign") :: BasePart?
@@ -1498,7 +1499,7 @@ if RunService:IsStudio() then
 	ev.Name = "DebugGiant"
 	ev.Event:Connect(function()
 		local a = rng:NextInteger(0, 7) / 8 * math.pi * 2
-		local spot = Vector3.new(math.cos(a) * 175, 0, math.sin(a) * 175)
+		local spot = Vector3.new(math.cos(a) * 400, 0, math.sin(a) * 400)
 		workspace:SetAttribute("GiantSpot", spot)
 		spawnMeteor(nil, spot, true)
 	end)

@@ -27,12 +27,14 @@ local SPECIES: { [string]: { gait: string, speed: number, special: string, every
 	Rare = { gait = "run", speed = 7, special = "zoomies", every = 11, trail = Color3.fromRGB(255, 190, 120) },
 	Epic = { gait = "walk", speed = 4.5, special = "howl", every = 12 },
 	Legendary = { gait = "walk", speed = 4, special = "roar", every = 12 },
-	Mythic = { gait = "walk", speed = 3.5, special = "fly", every = 10, trail = Color3.fromRGB(140, 255, 210) },
+	Mythic = { gait = "walk", speed = 3.5, special = "dragon", every = 10, trail = Color3.fromRGB(140, 255, 210) },
 	Celestial = { gait = "swim", speed = 3, special = "breach", every = 11 },
-	Cosmic = { gait = "fly", speed = 5.5, special = "soar", every = 9, trail = Color3.fromRGB(255, 140, 80) },
+	Cosmic = { gait = "fly", speed = 5.5, special = "phoenix", every = 8, trail = Color3.fromRGB(255, 140, 80) },
 	Singular = { gait = "prowl", speed = 3.5, special = "blackhole", every = 10 },
+	Divine = { gait = "walk", speed = 3.5, special = "dragon", every = 9, trail = Color3.fromRGB(255, 236, 150) },
+	Primordial = { gait = "walk", speed = 3, special = "roar", every = 10 },
 }
-local DURATION = { superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4, soar = 8, blackhole = 3.6 }
+local DURATION = { superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4.5, soar = 8, blackhole = 3.6, dragon = 9.5, phoenix = 9 }
 
 local function ease(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -364,7 +366,7 @@ local function startSpecial(e: Entry)
 	local rel = Vector3.new(e.pos.X - e.home.X, 0, e.pos.Z - e.home.Z)
 	e.orbitA = math.atan2(rel.Z, rel.X)
 	e.orbitR = math.clamp(rel.Magnitude, e.inner + 4, math.max(e.inner + 4, e.radius - 5))
-	if e.trail and (e.mode == "zoomies" or e.mode == "fly" or e.mode == "soar") then
+	if e.trail and (e.mode == "zoomies" or e.mode == "fly" or e.mode == "soar" or e.mode == "dragon" or e.mode == "phoenix") then
 		e.trail.Enabled = true
 	end
 end
@@ -428,7 +430,8 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 		R(P, "EarL", math.sin(s * 2) * 0.12, 0, -0.1 + (if moving then math.cos(e.phase) * 0.25 else 0))
 		R(P, "EarR", math.sin(s * 2 + 1) * 0.12, 0, 0.1 - (if moving then math.cos(e.phase) * 0.25 else 0))
 	elseif gait == "swim" then
-		h = 1.5 + math.sin(s * 1.2) * 0.6
+		-- la ballena nada a media altura de la cúpula
+		h = 6 + math.sin(s * 1.2) * 1.6
 		pitch = math.sin(s * 1.6) * 0.06
 		R(P, "Tail", math.sin(s * 2.6) * 0.45)
 		wings(e, P, math.sin(s * 1.8) * 0.4)
@@ -444,7 +447,7 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 			roll = math.sin(e.phase) * 0.03
 		end
 		if gait == "prowl" then
-			h += 0.9 + math.sin(s * 1.5) * 0.3
+			h += 1.8 + math.sin(s * 1.5) * 0.5
 		end
 	end
 	if gait ~= "swim" then
@@ -518,6 +521,69 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 			ring(hp, Color3.fromRGB(255, 190, 80), 2, 14, 0.6)
 			ring(Vector3.new(e.pos.X, e.home.Y + 0.3, e.pos.Z), Color3.fromRGB(255, 120, 40), 2, 16, 0.7)
 		end
+	elseif e.mode == "dragon" then
+		-- DRAGÓN: despegue pesado, vuelo bajo y poderoso por la cúpula, se detiene en el aire,
+		-- echa aliento de aurora y aterriza haciendo temblar el suelo
+		local domeR = e.radius + 5
+		local top = math.min(math.sqrt(math.max(0, domeR * domeR - e.orbitR * e.orbitR)) * 0.55, 18)
+		local up = ease(t / 1.8)
+		local down = ease((t - (D - 1.4)) / 1.4)
+		local k = up * (1 - down)
+		local hover = t > 5.6 and t < 7.6
+		if not hover then
+			orbit(e, dt, 8, top, k)
+		else
+			local toC = Vector3.new(e.home.X - e.pos.X, 0, e.home.Z - e.pos.Z)
+			if toC.Magnitude > 0.1 then
+				e.heading = e.heading:Lerp(toC.Unit, math.min(1, dt * 3)).Unit
+			end
+		end
+		h = top * k + math.sin(t * 2) * 1.2 * k
+		wings(e, P, math.sin(t * (if hover then 7 else 4.5)) * 1.1 * (0.3 + k))
+		pitch = if hover then 0.25 * k else -0.18 * k
+		roll = if hover then 0 else -0.3 * k
+		if e.bones.LegL then R(P, "LegL", 0.7 * k) end
+		if e.bones.LegR then R(P, "LegR", 0.7 * k) end
+		R(P, "Tail", math.sin(t * 3) * 0.5 * k)
+		if hover then
+			R(P, "Head", -0.35)
+			if math.floor(t * 10) ~= math.floor((t - dt) * 10) then
+				local head = e.bones.Head and e.bones.Head.part
+				local hp = (if head then head.Position else bodyPos) + e.heading * 2
+				burst(hp + e.heading * 2, if math.random() < 0.5 then Color3.fromRGB(120, 255, 200) else Color3.fromRGB(255, 160, 70), 10, 22, 1.1)
+			end
+		end
+		if t < 0.2 and not e.extra.lift then
+			e.extra.lift = true
+			ring(Vector3.new(e.pos.X, e.home.Y + 0.3, e.pos.Z), Color3.fromRGB(140, 255, 210), 2, 16, 0.7)
+		end
+		if down > 0.97 and not e.extra.land then
+			e.extra.land = true
+			ring(Vector3.new(e.pos.X, e.home.Y + 0.3, e.pos.Z), Color3.fromRGB(255, 255, 255), 3, 20, 0.6)
+			burst(Vector3.new(e.pos.X, e.home.Y + 0.6, e.pos.Z), Color3.fromRGB(200, 190, 230), 25, 14, 1)
+		end
+	elseif e.mode == "phoenix" then
+		-- FÉNIX: sube en espiral hasta lo más alto de la cúpula dejando fuego, renace en una
+		-- explosión de llamas y baja planeando en círculos amplios
+		local domeR = e.radius + 5
+		local rise = if t < 4 then ease(t / 4) elseif t < 5 then 1 else 1 - ease((t - 5) / (D - 5))
+		local baseR = math.clamp(e.radius * 0.6, e.inner + 3, e.radius - 4)
+		e.orbitR = baseR * (1 - 0.65 * rise) + 2
+		local top = math.sqrt(math.max(0, domeR * domeR - e.orbitR * e.orbitR)) - 5
+		orbit(e, dt, if t < 5 then 16 else 9, top, 1)
+		h = 1.3 + math.max(0, top - 1.3) * rise
+		wings(e, P, if t > 5 then 0.35 + math.sin(t * 2) * 0.15 else math.sin(t * 8) * 0.8)
+		pitch = if t < 5 then -0.25 else 0.1
+		roll = -0.45 * (1 - rise * 0.3)
+		if t > 4 and t < 5 and math.floor(t * 12) ~= math.floor((t - dt) * 12) then
+			burst(bodyPos, Color3.fromRGB(255, 170, 60), 14, 18, 1.4)
+		end
+		if t > 4.4 and not e.extra.reborn then
+			e.extra.reborn = true
+			ring(bodyPos, Color3.fromRGB(255, 140, 60), 2, 30, 1)
+			ring(bodyPos, Color3.fromRGB(255, 230, 120), 1, 18, 0.7)
+			sc += 0.25
+		end
 	elseif e.mode == "fly" or e.mode == "soar" then
 		local top = if e.mode == "soar" then 15 else 12
 		local up = ease(t / 1.3)
@@ -543,7 +609,7 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 		end
 	elseif e.mode == "breach" then
 		local k = math.clamp(t / D, 0, 1)
-		h += arc(k) * 9
+		h += arc(k) * math.min(16, e.radius * 0.35)
 		pitch = math.cos(k * math.pi) * 0.7
 		e.pos += e.heading * dt * 5
 		if not e.extra.splash and k > 0.92 then

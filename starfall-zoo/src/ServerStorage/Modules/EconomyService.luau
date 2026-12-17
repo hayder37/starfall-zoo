@@ -367,7 +367,8 @@ local function makeTool(pet: Pet): Tool
 	local mut = pet.m and Eco.MUT_BY_ID[pet.m]
 	local tool = Instance.new("Tool")
 	tool.CanBeDropped = false
-	tool.Name = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. r.creature
+	tool.Name = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. Rarities.pet(r.id, (pet :: any).sp).creature
+	tool:SetAttribute("Species", if pet.egg then nil else ((pet :: any).sp or r.id))
 	tool.ToolTip = if pet.egg then "Ponlo en un espacio de tu cúpula para que nazca" else "Ponlo en un espacio de tu cúpula para que produzca"
 	tool:SetAttribute("ItemId", pet.id)
 	tool:SetAttribute("ItemKind", if pet.egg then "egg" else "pet")
@@ -392,12 +393,47 @@ local function makeTool(pet: Pet): Tool
 		tool.TextureId = "rbxthumb://type=Asset&id=" .. meshNum .. "&w=150&h=150"
 	end
 	local handle: BasePart
+	local rigs = ReplicatedStorage.Assets:FindFirstChild("PetRigs")
+	local rig = rigs and (rigs:FindFirstChild((pet :: any).sp or r.id) or rigs:FindFirstChild(r.id))
 	if pet.egg and template and template:IsA("BasePart") then
 		handle = template:Clone()
-		handle.Size = template.Size * (1.4 / template.Size.Y)
+		handle.Size = template.Size * (2.3 / template.Size.Y)
 		for _, c in handle:GetChildren() do
 			if not c:IsA("SurfaceAppearance") then
 				c:Destroy()
+			end
+		end
+	elseif not pet.egg and rig then
+		-- la mascota en miniatura en la mano
+		local h = Instance.new("Part")
+		h.Size = Vector3.new(0.5, 0.5, 0.5)
+		h.Transparency = 1
+		handle = h
+		local height = (rig:GetAttribute("Height") :: number?) or 3
+		local k = 2.2 / height
+		for _, bp in rig:GetChildren() do
+			local rest = bp:GetAttribute("Rest")
+			local rs = bp:GetAttribute("RestSize")
+			if bp:IsA("BasePart") and typeof(rest) == "CFrame" and typeof(rs) == "Vector3" then
+				local c = bp:Clone()
+				for _, x in c:GetChildren() do
+					if not x:IsA("SurfaceAppearance") then x:Destroy() end
+				end
+				c.Size = rs * k
+				c.CFrame = CFrame.new(0, 0, 0) * CFrame.new(rest.Position * k - Vector3.new(0, 0.4, 0)) * rest.Rotation
+				if bp:GetAttribute("Hidden") then c.Transparency = 1 end
+				c.Anchored = false
+				c.CanCollide = false
+				c.CanQuery = false
+				c.CanTouch = false
+				c.Massless = true
+				c.Name = "Mini"
+				local w = Instance.new("Weld")
+				w.Part0 = h
+				w.Part1 = c
+				w.C0 = c.CFrame
+				w.Parent = c
+				c.Parent = tool
 			end
 		end
 	else
@@ -421,7 +457,8 @@ local function makeTool(pet: Pet): Tool
 	light.Range = 6
 	light.Parent = handle
 	handle.Parent = tool
-	tool.Grip = CFrame.new(0, 0, -0.4)
+	-- sostenido al frente, un poco arriba de la mano
+	tool.Grip = if pet.egg then CFrame.new(0, -0.55, 0.2) else CFrame.new(0, -0.3, 0.3) * CFrame.Angles(0, math.pi, 0)
 	return tool
 end
 
@@ -541,6 +578,7 @@ local function clientPets(p: Profile): { any }
 		table.insert(list, {
 			id = pet.id, r = pet.r, m = if pet.egg then nil else pet.m, -- la mutación se descubre al nacer
 			placed = pet.slot ~= nil or pet.inc ~= nil, slot = pet.slot, inc = pet.inc, egg = pet.egg == true, hatchAt = pet.hatchAt, left = pet.left,
+			sp = if pet.egg then nil else ((pet :: any).sp or pet.r), name = if pet.egg then nil else Rarities.pet(pet.r, (pet :: any).sp).creature,
 			hatching = pet.hatching == true,
 		})
 	end
@@ -792,6 +830,11 @@ end
 local function hatchEgg(player: Player, p: Profile, item: Pet)
 	local r = rarityOf(item)
 	local pos = Zoo.padPosition(player, item.inc :: number)
+	-- la especie se descubre al nacer: cualquiera de las de su rareza
+	if not (item :: any).sp then
+		(item :: any).sp = Rarities.rollSpecies(rng, r.id)
+	end
+	local info = Rarities.pet(r.id, (item :: any).sp)
 	item.egg = nil
 	item.hatchAt = nil
 	item.inc = nil
@@ -799,18 +842,18 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 	item.hatching = true
 	refreshZoo(player)
 	if pos then
-		hatchFx:FireAllClients(r.id, pos, player.DisplayName, player.UserId, item.m)
+		hatchFx:FireAllClients(r.id, pos, player.DisplayName, player.UserId, item.m, info.key)
 	end
 	local mut = item.m and Eco.MUT_BY_ID[item.m]
 	if r.tier >= 6 or (mut and r.tier >= 3) then
-		announceRemote:FireAllClients(string.format("¡En la cúpula de %s nació %s%s (%s)!", player.DisplayName, if mut then mut.name .. " " else "", r.creature, r.name), r.id)
+		announceRemote:FireAllClients(string.format("¡En la cúpula de %s nació %s%s (%s)!", player.DisplayName, if mut then mut.name .. " " else "", info.creature, r.name), r.id)
 	end
 	task.delay(Eco.HATCH_SHOW[r.tier] or 5, function()
 		if profiles[player] ~= p then
 			return
 		end
 		item.hatching = nil
-		notify(player, { kind = "hatched", r = r.id, m = item.m, toBag = item.slot == nil })
+		notify(player, { kind = "hatched", r = r.id, m = item.m, sp = info.key, name = info.creature, toBag = item.slot == nil })
 		tutorialStep(player, p, 3)
 		refreshZoo(player)
 		syncAll(player)
@@ -994,7 +1037,7 @@ handlers.buy = function(player, p, msg)
 	if offer.kind == "egg" then
 		table.insert(p.pets, { id = newId(), r = offer.r, m = rollMutation(), egg = true })
 	else
-		table.insert(p.pets, { id = newId(), r = offer.r, m = offer.m })
+		table.insert(p.pets, { id = newId(), r = offer.r, m = offer.m, sp = Rarities.rollSpecies(rng, offer.r) } :: any)
 		if (p.index[offer.r] or 0) == 0 then
 			p.index[offer.r] = 1
 			checkMilestones(player, p)
@@ -1251,7 +1294,7 @@ function Service.start()
 			if cmd == "capture" or cmd == "egg" then
 				return Service.giveEgg(player, arg)
 			elseif cmd == "pet" then
-				table.insert(p.pets, { id = newId(), r = arg, m = nil })
+				table.insert(p.pets, { id = newId(), r = arg, m = nil, sp = Rarities.rollSpecies(rng, arg) } :: any)
 				p.index[arg] = math.max(1, p.index[arg] or 0)
 				autoPlace(p)
 				refreshZoo(player)
