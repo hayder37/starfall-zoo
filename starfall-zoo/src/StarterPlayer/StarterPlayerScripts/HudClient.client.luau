@@ -2578,7 +2578,7 @@ local function makeChip(key: string, art: string, title: string, color: Color3, 
 end
 makeChip("money", "potion_money", "Dinero x2", Eco.POTIONS.money.color, 1)
 makeChip("luck", "potion_luck", "Suerte x2", Eco.POTIONS.luck.color, 2)
-makeChip("gift", "coin1", "Suerte x2 (regalo)", Color3.fromRGB(120, 200, 255), 3)
+makeChip("gift", "gem", "Suerte x2 (regalo)", Color3.fromRGB(120, 200, 255), 3)
 local function setChip(c: Chip, left: number)
 	local on = left > 0
 	if on and not c.f.Visible then

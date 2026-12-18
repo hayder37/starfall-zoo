@@ -204,7 +204,7 @@ type Spec = {
 	titleColor: Color3,
 	tiles: { Tile },
 	win: number,
-	result: { title: string, sub: string, color: Color3, badge: string?, big: boolean, model: Model?, icon: string? },
+	result: { title: string, sub: string, color: Color3, badge: string?, big: boolean, model: Model?, icon: string?, art: string? },
 	level: number?, -- 1..5: qué campana suena al final
 	onDone: (() -> ())?,
 }
@@ -242,7 +242,7 @@ local function makeTile(parent: Instance, t: Tile, i: number): Frame
 	if t.key then
 		view(holder, petModel(t.key), 0.8)
 	elseif t.art then
-		view(holder, PrizeArt.build(t.art), 0.85)
+		PrizeArt.view(holder, t.art)
 	elseif t.egg then
 		view(holder, eggModel(t.egg), 1.0)
 	else
@@ -471,6 +471,17 @@ local function play(spec: Spec)
 		if R.model then
 			local vp = view(stage, R.model, 0.75, true)
 			vp.ZIndex = Z + 13
+		elseif R.art and PrizeArt.image(R.art) then
+			local im = PrizeArt.view(stage, R.art)
+			im.ZIndex = Z + 13
+			task.spawn(function()
+				while im.Parent do
+					local t = os.clock()
+					im.Position = UDim2.fromScale(0.5, 0.5 - math.abs(math.sin(t * 3)) * 0.05)
+					im.Rotation = math.sin(t * 2) * 6
+					task.wait()
+				end
+			end)
 		else
 			local ic = text(stage, R.icon or "★", 120, WHITE)
 			ic.Size = UDim2.fromScale(1, 1)
@@ -694,7 +705,7 @@ local function spinSpec(n: any): Spec?
 			color = TIER_COLORS[won.tier] or GOLD,
 			badge = if won.tier >= 5 then "¡INCREÍBLE!" elseif won.tier >= 4 then "¡QUÉ SUERTE!" else nil,
 			big = won.tier >= 4,
-			model = PrizeArt.build(won.art),
+			art = won.art,
 			icon = won.icon,
 		},
 	}
@@ -722,7 +733,7 @@ local function weeklyPop(n: any)
 			color = col,
 			badge = if n.big then "¡GRAN PREMIO!" else "RACHA " .. n.day .. "/7",
 			big = n.big == true,
-			model = PrizeArt.build(prize.art),
+			art = prize.art,
 			icon = prize.icon,
 		},
 	} :: any)
