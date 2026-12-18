@@ -155,7 +155,7 @@ local holder = Instance.new("Frame")
 holder.Name = "GuideHolder"
 holder.AnchorPoint = Vector2.new(1, 0)
 holder.Position = UDim2.new(1, -16, 0, 112)
-holder.Size = UDim2.fromOffset(430, 200)
+holder.Size = UDim2.fromOffset(340, 122)
 holder.BackgroundTransparency = 1
 holder.Parent = gui
 local card = Instance.new("Frame")
@@ -176,8 +176,8 @@ local cardScale = Instance.new("UIScale")
 cardScale.Parent = card
 
 local portrait = Instance.new("Frame")
-portrait.Position = UDim2.fromOffset(12, 14)
-portrait.Size = UDim2.fromOffset(96, 96)
+portrait.Position = UDim2.fromOffset(10, 12)
+portrait.Size = UDim2.fromOffset(74, 74)
 portrait.BackgroundColor3 = WHITE
 corner(portrait, 48)
 grad(portrait, Color3.fromRGB(150, 210, 255), Color3.fromRGB(90, 70, 190))
@@ -199,25 +199,31 @@ local typing = false
 lunito(portrait, function() return typing end)
 
 local celebrating = false
-local header = text(card, "ENTRENAMIENTO ESTELAR", 13, GOLD)
-header.Position = UDim2.fromOffset(122, 10)
-header.Size = UDim2.new(1, -170, 0, 16)
+local header = text(card, "PASO 1/9", 12, GOLD)
+header.Position = UDim2.fromOffset(96, 8)
+header.Size = UDim2.new(1, -140, 0, 14)
 header.TextXAlignment = Enum.TextXAlignment.Left
-local objective = text(card, "", 21, WHITE)
-objective.Position = UDim2.fromOffset(122, 28)
-objective.Size = UDim2.new(1, -136, 0, 24)
+local objective = text(card, "", 23, WHITE)
+objective.Position = UDim2.fromOffset(96, 22)
+objective.Size = UDim2.new(1, -104, 0, 28)
 objective.TextXAlignment = Enum.TextXAlignment.Left
 objective.TextWrapped = false
-objective.TextTruncate = Enum.TextTruncate.AtEnd
+objective.TextScaled = true
+do
+	local lim = Instance.new("UITextSizeConstraint")
+	lim.MaxTextSize = 23
+	lim.MinTextSize = 14
+	lim.Parent = objective
+end
 outline(objective)
-local speech = text(card, "", 14, Color3.fromRGB(225, 220, 255), Enum.Font.GothamMedium)
-speech.Position = UDim2.fromOffset(122, 56)
-speech.Size = UDim2.new(1, -136, 0, 78)
+local speech = text(card, "", 14, Color3.fromRGB(200, 195, 245), Enum.Font.GothamBold)
+speech.Position = UDim2.fromOffset(96, 50)
+speech.Size = UDim2.new(1, -104, 0, 18)
 speech.TextXAlignment = Enum.TextXAlignment.Left
 speech.TextYAlignment = Enum.TextYAlignment.Top
 local rewardRow = Instance.new("Frame")
-rewardRow.Position = UDim2.fromOffset(12, 138)
-rewardRow.Size = UDim2.new(1, -24, 0, 22)
+rewardRow.Position = UDim2.fromOffset(96, 72)
+rewardRow.Size = UDim2.new(1, -104, 0, 22)
 rewardRow.BackgroundTransparency = 1
 rewardRow.Parent = card
 local rl = Instance.new("UIListLayout")
@@ -226,8 +232,8 @@ rl.Padding = UDim.new(0, 6)
 rl.VerticalAlignment = Enum.VerticalAlignment.Center
 rl.Parent = rewardRow
 local dotsRow = Instance.new("Frame")
-dotsRow.Position = UDim2.fromOffset(12, 172)
-dotsRow.Size = UDim2.new(1, -24, 0, 18)
+dotsRow.Position = UDim2.fromOffset(12, 102)
+dotsRow.Size = UDim2.new(1, -24, 0, 12)
 dotsRow.BackgroundTransparency = 1
 dotsRow.Parent = card
 local dl = Instance.new("UIListLayout")
@@ -239,7 +245,7 @@ local dots: { Frame } = {}
 for i = 1, TOTAL do
 	local d = Instance.new("Frame")
 	d.LayoutOrder = i
-	d.Size = UDim2.new(1 / TOTAL, -6, 0, 10)
+	d.Size = UDim2.new(1 / TOTAL, -6, 0, 8)
 	d.BackgroundColor3 = Color3.fromRGB(70, 60, 120)
 	corner(d, 5)
 	d.Parent = dotsRow
@@ -296,17 +302,11 @@ local typeToken = 0
 local function say(msg: string)
 	typeToken += 1
 	local my = typeToken
+	-- pista corta, sin párrafos (a nadie le gusta leer al entrar)
 	typing = true
 	speech.Text = msg
-	speech.MaxVisibleGraphemes = 0
-	task.spawn(function()
-		local n = utf8.len(msg) or #msg
-		for k = 1, n do
-			if typeToken ~= my then return end
-			speech.MaxVisibleGraphemes = k
-			task.wait(0.018)
-		end
-		speech.MaxVisibleGraphemes = -1
+	speech.MaxVisibleGraphemes = -1
+	task.delay(1.2, function()
 		if typeToken == my then typing = false end
 	end)
 end
@@ -450,13 +450,12 @@ local function refresh()
 		return
 	end
 	local t = Eco.TUTORIAL[step] :: any
-	header.Text = string.format("ENTRENAMIENTO ESTELAR  •  PASO %d DE %d", step, TOTAL)
+	header.Text = string.format("PASO %d/%d", step, TOTAL)
 	objective.Text = (t.icon or "⭐") .. "  " .. t.text
 	say(t.guide or t.text)
 	for _, c in rewardRow:GetChildren() do
 		if c:IsA("TextLabel") then c:Destroy() end
 	end
-	text(rewardRow, "Premio:", 12, Color3.fromRGB(190, 180, 230), Enum.Font.GothamBold).Size = UDim2.fromOffset(52, 22)
 	chip(rewardRow, "★ " .. Eco.format(t.coins), Color3.fromRGB(190, 140, 30))
 	if t.egg then
 		local r = Rarities.byId[t.egg]
@@ -526,21 +525,22 @@ local function welcome()
 	local talking = true
 	local vp = lunito(pf, function() return talking end)
 	vp.ZIndex = 23
-	local t1 = text(w, "¡Bienvenido a Starfall Zoo!", 32, WHITE)
+	local t1 = text(w, "¡Hola, astronauta!", 34, WHITE)
 	t1.Position = UDim2.fromOffset(214, 30)
 	t1.Size = UDim2.new(1, -236, 0, 40)
 	t1.TextXAlignment = Enum.TextXAlignment.Left
 	t1.ZIndex = 22
 	outline(t1, Color3.fromRGB(50, 25, 100))
-	local t2 = text(w, "Soy Lunito, tu primera mascota. Te voy a enseñar a ser el mejor cuidador de criaturas del espacio. ¡Es muy fácil!", 15, Color3.fromRGB(225, 220, 255), Enum.Font.GothamMedium)
+	local t2 = text(w, "", 15, Color3.fromRGB(225, 220, 255), Enum.Font.GothamMedium)
+	t2.Visible = false
 	t2.Position = UDim2.fromOffset(214, 76)
 	t2.Size = UDim2.new(1, -236, 0, 64)
 	t2.TextXAlignment = Enum.TextXAlignment.Left
 	t2.TextYAlignment = Enum.TextYAlignment.Top
 	t2.ZIndex = 22
 	local stepsRow = Instance.new("Frame")
-	stepsRow.Position = UDim2.fromOffset(214, 146)
-	stepsRow.Size = UDim2.new(1, -236, 0, 64)
+	stepsRow.Position = UDim2.fromOffset(214, 90)
+	stepsRow.Size = UDim2.new(1, -236, 0, 92)
 	stepsRow.BackgroundTransparency = 1
 	stepsRow.ZIndex = 22
 	stepsRow.Parent = w
@@ -548,7 +548,7 @@ local function welcome()
 	sl.FillDirection = Enum.FillDirection.Horizontal
 	sl.Padding = UDim.new(0, 8)
 	sl.Parent = stepsRow
-	for i, s in { { "☄", "Rompe\nmeteoritos" }, { "🥚", "Incuba\nlos huevos" }, { "🐾", "Tus mascotas\nte dan ★" } } do
+	for i, s in { { "☄", "Rompe" }, { "🥚", "Incuba" }, { "🐾", "¡Colecciona!" } } do
 		local b = Instance.new("Frame")
 		b.LayoutOrder = i
 		b.Size = UDim2.new(1 / 3, -6, 1, 0)
@@ -556,15 +556,15 @@ local function welcome()
 		b.ZIndex = 22
 		corner(b, 12)
 		b.Parent = stepsRow
-		local ic = text(b, s[1], 22, WHITE)
-		ic.Size = UDim2.new(1, 0, 0, 28)
+		local ic = text(b, s[1], 36, WHITE)
+		ic.Size = UDim2.new(1, 0, 0, 56)
 		ic.ZIndex = 23
-		local tx = text(b, s[2], 11, Color3.fromRGB(220, 215, 255))
-		tx.Position = UDim2.fromOffset(0, 28)
-		tx.Size = UDim2.new(1, 0, 0, 32)
+		local tx = text(b, s[2], 16, Color3.fromRGB(230, 225, 255))
+		tx.Position = UDim2.fromOffset(0, 58)
+		tx.Size = UDim2.new(1, 0, 0, 26)
 		tx.ZIndex = 23
 	end
-	local rewardNote = text(w, "Completa el entrenamiento y gana más de ★20.000 y dos huevos raros", 14, GOLD)
+	local rewardNote = text(w, "Premio: ★ 20.000 + 2 huevos", 18, GOLD)
 	rewardNote.Position = UDim2.fromOffset(28, 222)
 	rewardNote.Size = UDim2.new(1, -56, 0, 22)
 	rewardNote.ZIndex = 22

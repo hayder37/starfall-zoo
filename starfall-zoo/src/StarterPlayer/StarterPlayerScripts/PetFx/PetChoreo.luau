@@ -646,7 +646,7 @@ defs.Legendary = {
 		local light = Instance.new("PointLight")
 		light.Color = Color3.fromRGB(255, 200, 100)
 		light.Range = 14
-		light.Brightness = 1.2
+		light.Brightness = 0.5
 		light.Parent = ctx.bones.Head.part
 	end,
 	pose = function(t, P, ctx)
@@ -1191,7 +1191,7 @@ defs.Cosmic = {
 		local light = Instance.new("PointLight")
 		light.Color = Color3.fromRGB(220, 110, 255)
 		light.Range = 16
-		light.Brightness = 1.4
+		light.Brightness = 0.55
 		light.Parent = ctx.bones.Body.part
 
 		-- ===== Cosmos: galaxia espiral + planetas, controlados desde la pose =====
@@ -1518,7 +1518,7 @@ defs.Singular = {
 		local light = Instance.new("PointLight")
 		light.Color = Color3.fromRGB(190, 150, 255)
 		light.Range = 12
-		light.Brightness = 1
+		light.Brightness = 0.45
 		light.Parent = ctx.bones.Body.part
 		S.light = light
 
@@ -1927,7 +1927,7 @@ defs.Singular = {
 			S.cc.Saturation = 0.15 * math.max(0, d)
 			S.cc.TintColor = Color3.new(1, 1, 1):Lerp(Color3.fromRGB(200, 180, 255), math.clamp(d, 0, 1))
 		end
-		S.light.Brightness = 1 + 1.5 * math.max(0, S.dark)
+		S.light.Brightness = 0.4 + 0.6 * math.max(0, S.dark)
 	end,
 	events = {
 		{ 0.05, function(ctx)
@@ -1989,6 +1989,439 @@ defs.Singular = {
 		end },
 	},
 }
+
+
+
+-- ===================================================================
+-- 2ª y 3ª ESPECIE DE CADA RAREZA: coreografías propias (antes copiaban la de su rareza).
+-- Funcionan con cualquier cuerpo: patas, alas, aletas u orejas, si las tiene.
+-- ===================================================================
+local LEG_A = { "LegFL", "LegBR", "LegF", "LegL", "LegsF", "Legs" }
+local LEG_B = { "LegFR", "LegBL", "LegB", "LegR", "LegsB" }
+local FRONT = { "LegFL", "LegFR", "LegF", "LegsF" }
+local function legsAll(P: any, ctx: any, phase: number, amp: number)
+	local s = math.sin(phase) * amp
+	for _, n in LEG_A do
+		if ctx.bones[n] then R(P, n, s) end
+	end
+	for _, n in LEG_B do
+		if ctx.bones[n] then R(P, n, -s) end
+	end
+end
+local function frontUp(P: any, ctx: any, a: number)
+	for _, n in FRONT do
+		if ctx.bones[n] then R(P, n, a) end
+	end
+end
+local function flapAll(P: any, ctx: any, up: number)
+	wings(P, ctx, "WingL", "WingR", up)
+	wings(P, ctx, "FinL", "FinR", up * 0.8)
+	wings(P, ctx, "EarL", "EarR", up * 0.35)
+end
+local function wagTail(P: any, ctx: any, t: number, amp: number, up: number?)
+	if ctx.bones.Tail then
+		R(P, "Tail", up or 0.2, math.sin(t * 14) * amp)
+	end
+end
+local function sparkle(ctx: any, pos: Vector3, color: Color3, n: number, speed: number?)
+	ctx.H.burst(pos, ColorSequence.new(color, WHITE), n, speed or 7, 0.5)
+end
+
+local STYLES: { [string]: any } = {}
+
+-- Se para en dos patas como un ciervo, patalea en el aire y pisa fuerte con destellos
+STYLES.prance = {
+	total = 6.4,
+	pose = function(t, P, ctx)
+		if t < 1.8 then
+			local tt = t - 0.6
+			P.f = math.sin(tt * 2.6) * 1.2
+			P.side = (1 - math.cos(tt * 2.6)) * 0.9
+			P.yaw = math.sin(tt * 2.6) * 0.5
+			legsAll(P, ctx, tt * 13, 0.45)
+			P.h = math.abs(math.sin(tt * 13)) * 0.25
+			R(P, "Head", 0.15)
+			wagTail(P, ctx, t, 0.3)
+		elseif t < 3.0 then
+			local k = ease(ph(t, 1.8, 2.2))
+			P.pitch = 0.65 * k
+			P.h = 0.7 * k
+			frontUp(P, ctx, -0.8 * k + math.sin(t * 14) * 0.35 * k)
+			flapAll(P, ctx, 0.9 * k)
+			R(P, "Head", 0.35 * k)
+		elseif t < 3.4 then
+			local k = ease(ph(t, 3.0, 3.15))
+			P.pitch = 0.65 * (1 - k)
+			P.h = 0.7 * (1 - k)
+			P.rate = 30
+		else
+			local tt = t - 3.4
+			P.h = math.abs(math.sin(tt * 5)) * 0.5
+			R(P, "Head", 0.2 + math.sin(tt * 10) * 0.15, math.sin(tt * 2.5) * 0.4)
+			wagTail(P, ctx, t, 0.5)
+			flapAll(P, ctx, math.abs(math.sin(tt * 5)) * 0.5)
+		end
+	end,
+	events = function(col)
+		return {
+			{ 0.6, function(ctx) landFx(ctx, 7, 0.3) end },
+			{ 3.12, function(ctx)
+				landFx(ctx, 12, 0.6)
+				ctx.H.ring(ctx.feet(), col, 2, 16, 0.7)
+				sparkle(ctx, ctx.bonePos("Head") + Vector3.new(0, 1, 0), col, 26, 9)
+			end },
+			{ 4.2, function(ctx) sparkle(ctx, ctx.bonePos("Head") + Vector3.new(0, 1.2, 0), col, 12) end },
+		}
+	end,
+}
+
+-- Se agacha, salta y da una voltereta hacia atrás; cae y presume moviendo la cola
+STYLES.flip = {
+	total = 6.0,
+	pose = function(t, P, ctx)
+		if t < 1.5 then
+			local k = ease(ph(t, 0.6, 1.5))
+			P.drop = 0.3 * k
+			P.pitch = -0.12 * k
+			P.roll = math.sin(t * 24) * 0.04 * k
+			wagTail(P, ctx, t, 0.5 * k)
+		elseif t < 2.6 then
+			local k = ph(t, 1.5, 2.6)
+			P.h = arc(k) * 5
+			P.pitch = math.pi * 2 * ease(k)
+			frontUp(P, ctx, -0.7 * arc(k))
+			flapAll(P, ctx, arc(k) * 1.0)
+			P.rate = 50
+		elseif t < 3.2 then
+			P.drop = spring(t - 2.6, 0.3, 16, 7)
+		else
+			local k = ph(t, 3.2, 4.1)
+			P.h = arc(k) * 2.4
+			P.spin = math.pi * 2 * ease(k)
+			flapAll(P, ctx, arc(k) * 0.8)
+			if t > 4.1 then
+				R(P, "Head", 0.2, math.sin(t * 3) * 0.3)
+				wagTail(P, ctx, t, 0.6)
+			end
+		end
+	end,
+	events = function(col)
+		return {
+			{ 0.6, function(ctx) landFx(ctx, 7, 0.3) end },
+			{ 1.5, function(ctx) ctx.H.ring(ctx.feet(), col, 1, 8, 0.4) end },
+			{ 2.0, function(ctx) sparkle(ctx, ctx.bonePos("Body"), col, 18, 6) end },
+			{ 2.6, function(ctx) landFx(ctx, 11, 0.6) end },
+			{ 4.1, function(ctx) landFx(ctx, 7, 0.2) end },
+		}
+	end,
+}
+
+-- Saltitos y luego gira como bailarina dentro de un remolino de chispas
+STYLES.twirl = {
+	total = 6.2,
+	pose = function(t, P, ctx)
+		if t < 2.0 then
+			local tt = t - 0.6
+			P.h = math.abs(math.sin(tt * 6.5)) * 1.1
+			R(P, "Head", 0.1, math.sin(tt * 3.2) * 0.35)
+			flapAll(P, ctx, math.abs(math.sin(tt * 6.5)) * 0.6)
+			wagTail(P, ctx, t, 0.4)
+		elseif t < 4.0 then
+			local k = ph(t, 2.0, 4.0)
+			P.h = arc(k) * 1.6
+			P.spin = math.pi * 2 * 3 * ease(k)
+			P.roll = 0.12 * arc(k)
+			frontUp(P, ctx, -0.5 * arc(k))
+			flapAll(P, ctx, 0.8 * arc(k))
+			R(P, "Head", 0.25 * arc(k))
+		else
+			local k = ease(ph(t, 4.0, 4.4)) * (1 - ease(ph(t, 4.9, 5.2)))
+			P.pitch = -0.3 * k
+			R(P, "Head", -0.3 * k)
+			frontUp(P, ctx, -0.4 * k)
+			wagTail(P, ctx, t, 0.3)
+		end
+	end,
+	events = function(col)
+		return {
+			{ 0.6, function(ctx) landFx(ctx, 6, 0.2) end },
+			{ 2.0, function(ctx) orbiters(ctx, 8, 2.6, col, 0.45, 2.0) end },
+			{ 3.0, function(ctx) sparkle(ctx, ctx.bonePos("Body"), col, 20, 8) end },
+			{ 4.0, function(ctx)
+				ctx.H.ring(ctx.feet(), col, 2, 14, 0.6)
+				sparkle(ctx, ctx.bonePos("Body") + Vector3.new(0, 1, 0), col, 24, 10)
+			end },
+		}
+	end,
+}
+
+-- Carreras en zigzag, derrape con polvo y se sacude
+STYLES.zigzag = {
+	total = 6.2,
+	pose = function(t, P, ctx)
+		if t < 3.2 then
+			local tt = t - 0.6
+			local seg = math.floor(tt / 0.65)
+			local k = (tt % 0.65) / 0.65
+			local from = if seg % 2 == 0 then -2.5 else 2.5
+			P.side = from + (-2 * from) * ease(k)
+			P.f = math.sin(tt * 1.4) * 1.4
+			P.yaw = if seg % 2 == 0 then 0.9 else -0.9
+			P.roll = if seg % 2 == 0 then -0.2 else 0.2
+			legsAll(P, ctx, tt * 20, 0.7)
+			flapAll(P, ctx, math.sin(tt * 20) * 0.5)
+			P.h = math.abs(math.sin(tt * 20)) * 0.3
+			R(P, "Tail", -0.3, 0)
+		elseif t < 3.8 then
+			local k = ph(t, 3.2, 3.8)
+			P.side = 2.5 * (1 - ease(k))
+			P.yaw = -0.9 * (1 - k)
+			P.roll = 0.25 * (1 - k)
+			P.pitch = -0.15 * (1 - k)
+		else
+			local k = 1 - ease(ph(t, 3.9, 4.8))
+			P.roll = math.sin(t * 38) * 0.18 * k
+			R(P, "Head", 0, math.sin(t * 38) * 0.3 * k)
+			flapAll(P, ctx, math.sin(t * 38) * 0.4 * k)
+			if t > 4.8 then
+				R(P, "Head", 0.2, math.sin(t * 2) * 0.3)
+				wagTail(P, ctx, t, 0.5)
+			end
+		end
+	end,
+	events = function(col)
+		local ev = { { 0.6, function(ctx) landFx(ctx, 6, 0.2) end } }
+		for i = 0, 3 do
+			table.insert(ev, { 0.9 + i * 0.65, function(ctx) ctx.H.burst(ctx.feet(), ColorSequence.new(DUST), 8, 5, 0.6) end })
+		end
+		table.insert(ev, { 3.3, function(ctx)
+			ctx.H.burst(ctx.feet(), ColorSequence.new(DUST), 25, 9, 0.9)
+			sparkle(ctx, ctx.bonePos("Body"), col, 10)
+		end })
+		table.insert(ev, { 4.0, function(ctx) sparkle(ctx, ctx.bonePos("Body"), Color3.fromRGB(160, 220, 255), 30, 9) end })
+		return ev
+	end,
+}
+
+-- Sale con sueño: bosteza, se estira, se queda dormido y despierta de un brinco
+STYLES.sleepy = {
+	total = 6.6,
+	pose = function(t, P, ctx)
+		if t < 1.6 then
+			local k = arc(ph(t, 0.6, 1.6))
+			R(P, "Head", 0.5 * k, 0, math.sin(t * 3) * 0.1 * k)
+			P.pitch = 0.1 * k
+			flapAll(P, ctx, 0.4 * k)
+		elseif t < 2.4 then
+			local k = arc(ph(t, 1.6, 2.4))
+			P.pitch = -0.25 * k
+			frontUp(P, ctx, -0.9 * k)
+			R(P, "Tail", 0.6 * k)
+		elseif t < 4.4 then
+			local k = ease(ph(t, 2.4, 2.8))
+			P.drop = 0.35 * k
+			P.h = -0.2 * k
+			R(P, "Head", -0.3 * k)
+			P.sc = 1 + math.sin(t * 3) * 0.03 * k
+			flapAll(P, ctx, -0.2 * k)
+		elseif t < 5.0 then
+			local k = ph(t, 4.4, 5.0)
+			P.h = arc(k) * 2.6
+			frontUp(P, ctx, -0.6 * arc(k))
+			flapAll(P, ctx, 1.0 * arc(k))
+			R(P, "Head", 0.3 * arc(k))
+			P.rate = 40
+		else
+			R(P, "Head", 0.1, math.sin(t * 6) * 0.25)
+			wagTail(P, ctx, t, 0.4)
+		end
+	end,
+	events = function(col)
+		local function zzz(ctx)
+			local p = ctx.bonePos("Head") + Vector3.new(0, 1.2, 0)
+			ctx.H.burst(p, ColorSequence.new(Color3.fromRGB(200, 220, 255)), 4, 2, 0.5)
+		end
+		return {
+			{ 0.6, function(ctx) landFx(ctx, 6, 0.2) end },
+			{ 2.9, zzz }, { 3.4, zzz }, { 3.9, zzz },
+			{ 4.4, function(ctx)
+				ctx.H.ring(ctx.feet(), col, 1, 10, 0.5)
+				sparkle(ctx, ctx.bonePos("Head") + Vector3.new(0, 1.5, 0), col, 16, 8)
+			end },
+			{ 5.0, function(ctx) landFx(ctx, 8, 0.3) end },
+		}
+	end,
+}
+
+-- Flota y nada en círculos por el aire (aletas o alas), y baja planeando
+STYLES.floaty = {
+	total = 6.6,
+	pose = function(t, P, ctx)
+		local up = ease(ph(t, 0.6, 1.4)) * (1 - ease(ph(t, 4.4, 5.2)))
+		local a = (t - 0.6) * 1.9
+		P.h = 2.6 * up + math.sin(t * 2.4) * 0.3 * up
+		P.f = math.sin(a) * 2.2 * up
+		P.side = (1 - math.cos(a)) * 1.6 * up
+		P.yaw = math.cos(a) * 0.9 * up
+		P.roll = -0.22 * up
+		P.pitch = math.sin(t * 2.4) * 0.12 * up
+		flapAll(P, ctx, math.sin(t * 7) * 0.7 * up + 0.1)
+		legsAll(P, ctx, t * 6, 0.3 * up)
+		R(P, "Tail", 0, math.sin(t * 5) * 0.5)
+		R(P, "Head", 0.1, math.sin(t * 1.5) * 0.2)
+	end,
+	events = function(col)
+		local ev = { { 0.6, function(ctx) landFx(ctx, 6, 0.2) end } }
+		for i = 0, 6 do
+			table.insert(ev, { 1.2 + i * 0.45, function(ctx)
+				ctx.H.burst(ctx.bonePos("Body"), ColorSequence.new(col, WHITE), 5, 2, 0.45)
+			end })
+		end
+		table.insert(ev, { 5.2, function(ctx)
+			ctx.H.ring(ctx.feet(), col, 2, 12, 0.6)
+			sparkle(ctx, ctx.bonePos("Body"), col, 14)
+		end })
+		return ev
+	end,
+}
+
+-- Huele el suelo avanzando, estornuda y se sienta feliz
+STYLES.sniff = {
+	total = 6.0,
+	pose = function(t, P, ctx)
+		if t < 2.8 then
+			local tt = t - 0.6
+			P.f = 1.8 * ease(tt / 2.2)
+			P.pitch = -0.12
+			R(P, "Head", -0.4 + math.sin(t * 16) * 0.06, math.sin(t * 2.2) * 0.35)
+			legsAll(P, ctx, tt * 7, 0.3)
+			wagTail(P, ctx, t, 0.25)
+		elseif t < 3.4 then
+			local k = ease(ph(t, 2.8, 3.3))
+			P.f = 1.8
+			R(P, "Head", 0.45 * k)
+			P.pitch = 0.12 * k
+		elseif t < 3.8 then
+			P.f = 1.8 - 0.4 * arc(ph(t, 3.4, 3.8))
+			R(P, "Head", -0.5)
+			P.pitch = -0.2
+			P.rate = 50
+		else
+			local k = ease(ph(t, 3.8, 4.2))
+			P.f = 1.6
+			P.pitch = 0.25 * k
+			R(P, "Head", 0.15, math.sin(t * 2) * 0.3, math.sin(t * 2) * 0.15)
+			wagTail(P, ctx, t, 0.6)
+			flapAll(P, ctx, math.sin(t * 8) * 0.25)
+		end
+	end,
+	events = function(col)
+		return {
+			{ 0.6, function(ctx) landFx(ctx, 6, 0.2) end },
+			{ 1.2, function(ctx) ctx.H.burst(ctx.mouth(), ColorSequence.new(DUST), 5, 3, 0.4) end },
+			{ 2.0, function(ctx) ctx.H.burst(ctx.mouth(), ColorSequence.new(DUST), 5, 3, 0.4) end },
+			{ 3.42, function(ctx)
+				ctx.H.burst(ctx.mouth(), ColorSequence.new(WHITE, col), 30, 12, 0.6)
+				ctx.H.ring(ctx.mouth(), col, 1, 8, 0.5)
+			end },
+			{ 4.2, function(ctx) sparkle(ctx, ctx.bonePos("Head") + Vector3.new(0, 1.4, 0), col, 10) end },
+		}
+	end,
+}
+
+-- Pisotones pesados de lado a lado y un barrito/rugido final
+STYLES.stomp = {
+	total = 6.6,
+	pose = function(t, P, ctx)
+		if t < 3.4 then
+			local tt = t - 0.6
+			local k = (tt % 0.7) / 0.7
+			local side = if math.floor(tt / 0.7) % 2 == 0 then 1 else -1
+			P.roll = 0.16 * side * arc(k)
+			P.h = 0.35 * arc(k)
+			for _, n in (if side > 0 then { "LegFL", "LegBL", "LegF", "LegsF", "LegL" } else { "LegFR", "LegBR", "LegB", "LegsB", "LegR" }) do
+				if ctx.bones[n] then R(P, n, -0.5 * arc(k)) end
+			end
+			R(P, "Head", 0.05, 0.2 * side * arc(k))
+			P.rate = 20
+		elseif t < 4.6 then
+			local k = ease(ph(t, 3.4, 3.8))
+			P.pitch = 0.4 * k
+			P.h = 0.5 * k
+			frontUp(P, ctx, -0.7 * k)
+			R(P, "Head", 0.5 * k)
+			R(P, "Tail", 0.4 * k, math.sin(t * 20) * 0.2 * k)
+			P.sc = 1 + math.sin(t * 40) * 0.012 * k
+		else
+			local k = 1 - ease(ph(t, 4.6, 4.8))
+			P.pitch = 0.4 * k
+			P.h = 0.5 * k
+			R(P, "Head", 0.1, math.sin(t * 1.5) * 0.2)
+		end
+	end,
+	events = function(col)
+		local ev = { { 0.6, function(ctx) landFx(ctx, 8, 0.4) end } }
+		for i = 1, 4 do
+			table.insert(ev, { 0.6 + i * 0.7 - 0.05, function(ctx)
+				ctx.H.ring(ctx.feet(), col:Lerp(DUST, 0.4), 2, 10 + i * 2, 0.5)
+				ctx.H.burst(ctx.feet(), ColorSequence.new(DUST), 10, 6, 0.8)
+				if ctx.isOwner then ctx.H.shake(0.5, 0.25) end
+			end })
+		end
+		table.insert(ev, { 3.9, function(ctx)
+			wave(ctx, ctx.mouth(), ctx.fwd + Vector3.new(0, 0.4, 0), col, 0, 12)
+			wave(ctx, ctx.mouth(), ctx.fwd + Vector3.new(0, 0.4, 0), col, 0.2, 16)
+		end })
+		table.insert(ev, { 4.75, function(ctx) landFx(ctx, 12, 0.7) end })
+		return ev
+	end,
+}
+
+local function makeGeneric(style: string, span: number, color: Color3)
+	local S = STYLES[style]
+	return {
+		span = span,
+		total = S.total,
+		turn = 0.55,
+		pose = function(t, P, ctx)
+			if emerge(t, P, ctx) then
+				return
+			end
+			if dissolve(t, S.total - 1, P) then
+				return
+			end
+			S.pose(t, P, ctx)
+		end,
+		events = S.events(color),
+	}
+end
+
+-- especie -> estilo (dentro de una misma rareza nunca se repite)
+local SPECIES_STYLE: { [string]: { any } } = {
+	Common_2 = { "twirl", 3.6, Color3.fromRGB(255, 220, 160) },
+	Common_3 = { "zigzag", 3.6, Color3.fromRGB(255, 190, 120) },
+	Uncommon_2 = { "floaty", 4.0, Color3.fromRGB(150, 235, 255) },
+	Uncommon_3 = { "sleepy", 4.0, Color3.fromRGB(200, 230, 160) },
+	Rare_2 = { "sniff", 4.4, Color3.fromRGB(150, 130, 230) },
+	Rare_3 = { "flip", 4.4, Color3.fromRGB(255, 255, 255) },
+	Epic_2 = { "zigzag", 5.4, Color3.fromRGB(255, 150, 80) },
+	Epic_3 = { "twirl", 5.4, Color3.fromRGB(170, 110, 255) },
+	Legendary_2 = { "prance", 6.2, Color3.fromRGB(150, 230, 255) },
+	Legendary_3 = { "flip", 6.2, Color3.fromRGB(255, 220, 120) },
+	Mythic_2 = { "floaty", 8.0, Color3.fromRGB(120, 230, 255) },
+	Mythic_3 = { "twirl", 7.0, Color3.fromRGB(190, 150, 255) },
+	Celestial_2 = { "floaty", 6.5, Color3.fromRGB(140, 200, 255) },
+	Celestial_3 = { "zigzag", 6.0, Color3.fromRGB(255, 160, 110) },
+	Cosmic_2 = { "twirl", 6.0, Color3.fromRGB(255, 160, 220) },
+	Cosmic_3 = { "prance", 6.0, Color3.fromRGB(120, 255, 210) },
+	Singular_2 = { "flip", 4.3, Color3.fromRGB(170, 110, 255) },
+	Singular_3 = { "sniff", 4.3, Color3.fromRGB(200, 150, 255) },
+	Divine_2 = { "floaty", 7.0, Color3.fromRGB(255, 240, 190) },
+	Primordial_2 = { "stomp", 7.5, Color3.fromRGB(210, 150, 255) },
+}
+for key, s in SPECIES_STYLE do
+	defs[key] = makeGeneric(s[1], s[2], s[3])
+end
 
 
 function Choreo.has(id: string, rig: string?): boolean

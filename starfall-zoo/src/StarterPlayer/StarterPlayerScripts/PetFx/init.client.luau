@@ -58,6 +58,8 @@ local function shake(strength: number, duration: number)
 end
 
 local function screenFlash(brightness: number, tint: Color3?)
+	-- destello suave: antes llegaba a dejar la pantalla blanca y encandilaba
+	brightness = math.min(brightness * 0.3, 0.12)
 	cc.Brightness = brightness
 	cc.TintColor = tint or WHITE
 	TweenService:Create(cc, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -108,6 +110,8 @@ end
 
 local function ball(pos: Vector3, color: Color3, from: number, to: number, duration: number)
 	local p = fxPart(Enum.PartType.Ball, color, Vector3.one * from, CFrame.new(pos))
+	p.Transparency = 0.55
+	to = math.min(to, 14)
 	TweenService:Create(p, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Size = Vector3.one * to,
 		Transparency = 1,
@@ -138,7 +142,7 @@ end
 
 local function column(pos: Vector3, color: Color3, height: number, width: number, duration: number)
 	local p = fxPart(Enum.PartType.Cylinder, color, Vector3.new(height, width, width), CFrame.new(pos + Vector3.new(0, height / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)))
-	p.Transparency = 0.2
+	p.Transparency = 0.55
 	TweenService:Create(p, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		Size = Vector3.new(height, width * 3, width * 3),
 		Transparency = 1,
@@ -615,8 +619,8 @@ local function spawnPet(rarity: Rarities.Rarity, position: Vector3, ownerName: s
 
 	local light = Instance.new("PointLight")
 	light.Color = rarity.color
-	light.Range = 10 + tier * 2
-	light.Brightness = 0.8 + tier * 0.25
+	light.Range = 8 + tier
+	light.Brightness = 0.25 + tier * 0.04 -- suave: antes dejaba el piso blanco y encandilaba
 	light.Parent = pet
 
 	local glitterAtt = Instance.new("Attachment")
@@ -780,7 +784,9 @@ hatchFx.OnClientEvent:Connect(function(rarityId: string, position: Vector3, owne
 	if rarity then
 		-- la especie que tocó (nombre y modelo propios, coreografía de su rareza)
 		local info = Rarities.pet(rarityId, sp)
-		local view = setmetatable({ creature = info.creature, species = info.species, rig = info.key }, { __index = rarity })
+		-- cada especie con su propia coreografía (si la tiene); si no, la de su rareza
+		local own = if info.key ~= rarityId and Choreo.has(info.key, info.key) then info.key else nil
+		local view = setmetatable({ creature = info.creature, species = info.species, rig = info.key, choreo = own }, { __index = rarity })
 		spawnPet(view :: any, position, ownerName, ownerUserId or 0)
 	end
 end)

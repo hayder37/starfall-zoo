@@ -47,23 +47,24 @@ local SPECIES: { [string]: { gait: string, speed: number, special: string, every
 	Cosmic_2 = { gait = "fly", speed = 5, special = "spin", every = 8 },
 	Singular_2 = { gait = "prowl", speed = 4, special = "split", every = 9 },
 	-- tercera especie (la más rara) y segunda de Divina y Primordial
-	Common_3 = { gait = "run", speed = 6.5, special = "zoomies", every = 9, trail = Color3.fromRGB(255, 190, 120) },
+	Common_3 = { gait = "run", speed = 6.5, special = "sniff", every = 9 },
 	Uncommon_3 = { gait = "walk", speed = 1.8, special = "nap", every = 11 },
-	Rare_3 = { gait = "walk", speed = 5, special = "pounce", every = 9 },
-	Epic_3 = { gait = "prowl", speed = 4.5, special = "split", every = 9 },
-	Legendary_3 = { gait = "run", speed = 6, special = "zoomies", every = 10, trail = Color3.fromRGB(255, 220, 120) },
-	Mythic_3 = { gait = "walk", speed = 4, special = "dive", every = 9, trail = Color3.fromRGB(190, 150, 255) },
-	Celestial_3 = { gait = "swim", speed = 3.5, special = "breach", every = 9 },
-	Cosmic_3 = { gait = "walk", speed = 3.5, special = "glow", every = 9 },
-	Singular_3 = { gait = "walk", speed = 3.5, special = "roll", every = 9 },
+	Rare_3 = { gait = "walk", speed = 5, special = "wag", every = 9 },
+	Epic_3 = { gait = "prowl", speed = 4.5, special = "backflip", every = 9 },
+	Legendary_3 = { gait = "run", speed = 6, special = "twirl", every = 10, trail = Color3.fromRGB(255, 220, 120) },
+	Mythic_3 = { gait = "walk", speed = 4, special = "barrel", every = 9, trail = Color3.fromRGB(190, 150, 255) },
+	Celestial_3 = { gait = "swim", speed = 3.5, special = "leap", every = 9 },
+	Cosmic_3 = { gait = "walk", speed = 3.5, special = "strut", every = 9 },
+	Singular_3 = { gait = "walk", speed = 3.5, special = "spikes", every = 9 },
 	Divine_2 = { gait = "walk", speed = 3.5, special = "soar", every = 9, trail = Color3.fromRGB(255, 245, 200) },
-	Primordial_2 = { gait = "walk", speed = 2.6, special = "quake", every = 10 },
+	Primordial_2 = { gait = "walk", speed = 2.6, special = "stomp", every = 10 },
 }
 local DURATION = {
 	superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4.5, soar = 8, blackhole = 3.6, dragon = 9.5, phoenix = 9,
 	nap = 5.5, roll = 3.6, bubbles = 4, dig = 4, pounce = 2.6, glow = 3.4, dive = 6, loop = 3.6, spin = 3, split = 2.8, halo = 7, quake = 3.2,
+	sniff = 4, wag = 3.4, backflip = 2.4, leap = 2.6, twirl = 3, barrel = 4.2, strut = 4, spikes = 3, stomp = 3.6,
 }
-local TRAIL_MODES = { zoomies = true, fly = true, soar = true, dragon = true, phoenix = true, dive = true, loop = true, halo = true }
+local TRAIL_MODES = { zoomies = true, fly = true, soar = true, dragon = true, phoenix = true, dive = true, loop = true, halo = true, twirl = true, barrel = true }
 
 local function ease(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -1004,6 +1005,159 @@ local function animate(e: Entry, dt: number, s: number): (number, number, number
 			burst(g + Vector3.new(0, 0.4, 0), Color3.fromRGB(210, 150, 255), 40, 16, 1.1)
 		end
 		sc += math.sin(t * 30) * 0.01 * slam * (1 - ease((t - 1.3) / 0.5))
+	end
+	-- ===== Movimientos nuevos (para que ninguna especie repita la de otra) =====
+	local function stepFwd(speed: number)
+		local np = e.pos + e.heading * dt * speed
+		local rel = Vector3.new(np.X - e.home.X, 0, np.Z - e.home.Z)
+		if rel.Magnitude < e.radius - 2 and rel.Magnitude > e.inner + 1 then
+			e.pos = np
+		end
+	end
+	local function turn(rate: number)
+		e.heading = CFrame.Angles(0, rate * dt, 0):VectorToWorldSpace(e.heading)
+	end
+	local groundAt = Vector3.new(e.pos.X, e.groundY + 0.3, e.pos.Z)
+	local headPart = e.bones.Head and e.bones.Head.part
+	local headPos = if headPart then headPart.Position else bodyPos
+	if e.mode == "sniff" then
+		-- ARDILLA: olfatea el piso, estornuda y se sacude
+		if t < 2.2 then
+			local k = ease(t / 0.3)
+			pitch = -0.12 * k
+			R(P, "Head", -0.4 * k + math.sin(t * 16) * 0.05, math.sin(t * 2.4) * 0.35)
+			e.phase += dt * 7
+			legs(e, P, e.phase, 0.3)
+			stepFwd(1.6)
+		elseif t < 2.8 then
+			R(P, "Head", 0.4 * ease((t - 2.2) / 0.5))
+			pitch = 0.1
+		elseif t < 3.1 then
+			R(P, "Head", -0.45)
+			if not e.extra.achoo then
+				e.extra.achoo = true
+				burst(headPos + e.heading * 0.8, Color3.fromRGB(240, 240, 255), 12, 6, 0.4)
+				emote(headPos + Vector3.new(0, 1.6, 0), "!", Color3.fromRGB(255, 220, 120))
+			end
+		else
+			local k = 1 - ease((t - 3.1) / 0.8)
+			roll = math.sin(t * 38) * 0.14 * k
+		end
+	elseif e.mode == "wag" then
+		-- PANDA: se sienta, mueve la colita y saluda con las patitas
+		local k = ease(t / 0.4) * (1 - ease((t - (D - 0.5)) / 0.5))
+		pitch = 0.28 * k
+		h = -0.15 * k
+		R(P, "Tail", 0.3 * k, math.sin(t * 16) * 0.6 * k)
+		R(P, "LegFL", (-0.9 + math.sin(t * 9) * 0.35) * k)
+		R(P, "LegFR", (-0.9 - math.sin(t * 9) * 0.35) * k)
+		R(P, "Head", 0.15 * k, 0, math.sin(t * 3) * 0.25 * k)
+		if t > 1 and not e.extra.heart then
+			e.extra.heart = true
+			emote(headPos + Vector3.new(0, 1.6, 0), "♥", Color3.fromRGB(255, 120, 170))
+		end
+	elseif e.mode == "backflip" or e.mode == "leap" then
+		-- PANTERA / KOI: se agacha y da una voltereta hacia atrás
+		local col = if e.mode == "leap" then Color3.fromRGB(140, 210, 255) else Color3.fromRGB(190, 140, 255)
+		if t < 0.5 then
+			h = -0.3 * ease(t / 0.4)
+			pitch = -0.12 * ease(t / 0.4)
+		elseif t < 1.6 then
+			local k = (t - 0.5) / 1.1
+			h = arc(k) * (if e.mode == "leap" then 6 else 4.5)
+			pitch = math.pi * 2 * ease(k)
+			wings(e, P, arc(k) * 0.8)
+			if not e.extra.jump then
+				e.extra.jump = true
+				if e.mode == "leap" then
+					for i = 1, 4 do
+						bubble(bodyPos + Vector3.new((math.random() - 0.5) * 2, 0, (math.random() - 0.5) * 2))
+					end
+				end
+				ring(groundAt, col, 1, 8, 0.4)
+			end
+		else
+			if not e.extra.land then
+				e.extra.land = true
+				ring(groundAt, col, 2, 12, 0.5)
+				burst(groundAt + Vector3.new(0, 0.4, 0), col, 14, 7, 0.5)
+			end
+			h = -0.2 * (1 - ease((t - 1.6) / 0.5))
+			R(P, "Tail", 0, math.sin(t * 12) * 0.4)
+		end
+	elseif e.mode == "twirl" then
+		-- UNICORNIO: gira como bailarina dejando chispas doradas
+		local k = ease(t / 0.4) * (1 - ease((t - (D - 0.5)) / 0.5))
+		turn(14 * k)
+		h = 1.2 * k + math.abs(math.sin(t * 6)) * 0.3 * k
+		pitch = 0.2 * k
+		R(P, "LegFL", -0.6 * k)
+		R(P, "LegFR", -0.6 * k)
+		R(P, "Head", 0.25 * k)
+		if math.floor(t * 6) ~= math.floor((t - dt) * 6) then
+			burst(bodyPos, Color3.fromRGB(255, 225, 130), 5, 4, 0.4)
+		end
+		if t > D - 0.6 and not e.extra.star then
+			e.extra.star = true
+			emote(headPos + Vector3.new(0, 1.8, 0), "★", Color3.fromRGB(255, 225, 130))
+		end
+	elseif e.mode == "barrel" then
+		-- MURCIÉLAGO: sube aleteando y hace un tirabuzón en el aire
+		local up = ease(t / 1.0) * (1 - ease((t - (D - 1.0)) / 1.0))
+		h = 6 * up
+		wings(e, P, math.sin(t * 14) * 0.9 * (0.3 + up))
+		stepFwd(5 * up)
+		roll = math.pi * 2 * ease((t - 1.2) / 1.4)
+		if t > 1.2 and t < 2.6 and math.floor(t * 8) ~= math.floor((t - dt) * 8) then
+			burst(bodyPos, Color3.fromRGB(190, 150, 255), 4, 3, 0.5)
+		end
+	elseif e.mode == "strut" then
+		-- PAVO ESTELAR: camina presumido con la cola abierta y suelta destellos
+		local k = ease(t / 0.5) * (1 - ease((t - (D - 0.5)) / 0.5))
+		R(P, "Tail", 0.9 * k, math.sin(t * 5) * 0.15 * k)
+		R(P, "Head", 0.2 * k + math.sin(t * 8) * 0.18 * k)
+		pitch = 0.08 * k
+		e.phase += dt * 6
+		legs(e, P, e.phase, 0.35 * k)
+		stepFwd(1.8 * k)
+		sc += 0.03 * k * math.abs(math.sin(t * 4))
+		if k > 0.8 and math.floor(t * 3) ~= math.floor((t - dt) * 3) then
+			burst(bodyPos + Vector3.new(0, 1, 0) - e.heading, Color3.fromRGB(120, 255, 210), 8, 5, 0.45)
+		end
+	elseif e.mode == "spikes" then
+		-- ERIZO: se hace bolita, gira y lanza púas de luz
+		tuck = ease(t / 0.35) * (1 - ease((t - (D - 0.4)) / 0.4))
+		turn(10 * tuck)
+		h = 0.3 * tuck
+		if t > 1.4 and not e.extra.pop then
+			e.extra.pop = true
+			ring(bodyPos, Color3.fromRGB(200, 150, 255), 1, 12, 0.5)
+			burst(bodyPos, Color3.fromRGB(220, 170, 255), 28, 14, 0.4)
+		end
+	elseif e.mode == "stomp" then
+		-- MAMUT: pisotones de lado a lado y barrito con la trompa arriba
+		if t < 2.4 then
+			local kk = (t % 0.6) / 0.6
+			local side = if math.floor(t / 0.6) % 2 == 0 then 1 else -1
+			roll = 0.14 * side * arc(kk)
+			h = 0.3 * arc(kk)
+			R(P, if side > 0 then "LegFL" else "LegFR", -0.6 * arc(kk))
+			R(P, if side > 0 then "LegBL" else "LegBR", -0.4 * arc(kk))
+			local n = math.floor(t / 0.6)
+			if kk > 0.9 and not e.extra["s" .. n] then
+				e.extra["s" .. n] = true
+				ring(groundAt, Color3.fromRGB(200, 170, 230), 2, 9, 0.5)
+			end
+		else
+			local k = ease((t - 2.4) / 0.3) * (1 - ease((t - (D - 0.4)) / 0.4))
+			R(P, "Head", 0.5 * k)
+			pitch = 0.2 * k
+			if not e.extra.trumpet then
+				e.extra.trumpet = true
+				ring(headPos, Color3.fromRGB(210, 150, 255), 1, 12, 0.7)
+				emote(headPos + Vector3.new(0, 1.8, 0), "♪", Color3.fromRGB(220, 180, 255))
+			end
+		end
 	end
 	if e.mode ~= "walk" and t >= D then
 		endSpecial(e)
