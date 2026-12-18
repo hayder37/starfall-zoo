@@ -145,6 +145,7 @@ local function reconcile(data: any): Profile
 			pet.hatching = nil
 			pet.egg = nil
 		end
+		;(pet :: any).opening = nil
 		-- los huevos ahora van en incubadoras, no en los espacios del corral
 		if pet.egg and pet.slot then
 			pet.slot = nil
@@ -367,6 +368,9 @@ local function putIn(item: Pet, where: number)
 end
 
 local function takeOut(item: Pet)
+	if (item :: any).opening then
+		return -- se está abriendo ahora mismo
+	end
 	if item.egg and item.hatchAt then
 		item.left = math.max(0, item.hatchAt - os.time())
 		item.hatchAt = nil
@@ -597,6 +601,7 @@ local function clientPets(p: Profile): { any }
 			placed = pet.slot ~= nil or pet.inc ~= nil, slot = pet.slot, inc = pet.inc, egg = pet.egg == true, hatchAt = pet.hatchAt, left = pet.left,
 			sp = if pet.egg then nil else ((pet :: any).sp or pet.r), name = if pet.egg then nil else Rarities.pet(pet.r, (pet :: any).sp).creature,
 			hatching = pet.hatching == true,
+			ready = (pet :: any).ready == true and not (pet :: any).opening,
 		})
 	end
 	return list
@@ -966,13 +971,12 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 		(item :: any).sp = Rarities.rollSpecies(rng, r.id)
 	end
 	local info = Rarities.pet(r.id, (item :: any).sp)
-	local isNew = addSpecies(p, info.key)
-	if isNew then
+	if addSpecies(p, info.key) then
 		missionEvent(player, p, "discover", 1)
 	end
 	missionEvent(player, p, "hatch", 1)
-	-- tirada estilo caja: el cliente muestra la ruleta y para en esta mascota
-	notify(player, { kind = "hatchRoll", r = r.id, m = item.m, sp = info.key, name = info.creature, new = isNew })
+	;(item :: any).ready = nil
+	;(item :: any).opening = nil
 	item.egg = nil
 	item.hatchAt = nil
 	item.inc = nil
@@ -1000,6 +1004,56 @@ end
 
 -- ===== Acciones del cliente (todo validado) =====
 local handlers: { [string]: (Player, Profile, any) -> () } = {}
+
+-- Abrir un huevo listo: primero la tira tipo caja (en la pantalla del jugador) y recién
+-- cuando termina, el huevo se rompe en el corral. Así no se ve antes qué salió.
+local function openEgg(player: Player, p: Profile, id: string?)
+	local item: Pet? = nil
+	for _, it in p.pets do
+		local x = it :: any
+		if it.egg and it.inc and x.ready and not x.opening and not it.hatching and (id == nil or it.id == id) then
+			item = it
+			break
+		end
+	end
+	if not item then return end
+	local x = item :: any
+	x.opening = true
+	local r = rarityOf(item)
+	if not x.sp then
+		x.sp = Rarities.rollSpecies(rng, r.id)
+	end
+	local info = Rarities.pet(r.id, x.sp)
+	local spx = (p :: any).spx
+	local isNew = not (type(spx) == "table" and (spx[info.key] or 0) > 0)
+	notify(player, { kind = "hatchRoll", id = item.id, r = r.id, m = item.m, sp = info.key, name = info.creature, new = isNew })
+	syncAll(player)
+	local it = item
+	task.delay(25, function() -- por si el cliente nunca avisa
+		if profiles[player] == p and (it :: any).opening and it.egg then
+			hatchEgg(player, p, it)
+		end
+	end)
+end
+handlers.open = function(player, p, msg)
+	openEgg(player, p, if type(msg.id) == "string" then msg.id else nil)
+end
+handlers.reelDone = function(player, p, msg)
+	if type(msg.id) ~= "string" then return end
+	local it = findPet(p, msg.id)
+	if it and (it :: any).opening and it.egg and it.inc then
+		hatchEgg(player, p, it)
+	end
+end
+game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt, player)
+	if prompt.Name ~= "OpenEgg" or prompt:GetAttribute("Owner") ~= player.UserId then return end
+	local p = profiles[player]
+	local id = prompt:GetAttribute("EggId")
+	if p and type(id) == "string" then
+		prompt.Enabled = false
+		openEgg(player, p, id)
+	end
+end)
 
 handlers.place = function(player, p, msg)
 	if type(msg.id) ~= "string" then return end
@@ -1497,10 +1551,19 @@ local function tick()
 			s.waveCoins += cps
 		end
 		p.play += 1
+		local readyNow = 0
 		for _, item in p.pets do
-			if item.egg and item.inc and item.hatchAt and now >= item.hatchAt then
-				hatchEgg(player, p, item)
+			if item.egg and item.inc and item.hatchAt and now >= item.hatchAt and not (item :: any).ready then
+				-- ya no nace solo: queda listo para que el jugador lo abra
+				local x = item :: any
+				x.ready = true
+				readyNow += 1
+				notify(player, { kind = "eggReady", r = item.r })
 			end
+		end
+		if readyNow > 0 then
+			refreshZoo(player)
+			syncAll(player)
 		end
 		for i, g in Eco.GIFTS do
 			if p.play == g.minutes * 60 and not p.gifts[tostring(i)] then

@@ -22,6 +22,8 @@ RAIL_COLORS["Semanal"] = Color3.fromRGB(255, 100, 70)
 RAIL_COLORS["Ruleta"] = Color3.fromRGB(215, 60, 200)
 local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Misiones", "Regalos", "Semanal", "Ruleta", "Ir al centro", "Mercado" }
 
+local RIGHT = { ["Misiones"] = true, ["Regalos"] = true, ["Semanal"] = true, ["Ruleta"] = true }
+
 local function uiScale(): number
 	local h = camera.ViewportSize.Y
 	if h < 520 then
@@ -33,7 +35,10 @@ local function uiScale(): number
 end
 
 local function isRail(b: Instance): boolean
-	return b:IsA("TextButton") and b.AnchorPoint.X == 0 and (b.Position.X.Offset == 20 or b:GetAttribute("Styled") == true) and b.Position.X.Scale == 0
+	if b:GetAttribute("Styled") == true then
+		return true
+	end
+	return b:IsA("TextButton") and b.AnchorPoint.X == 0 and b.Position.X.Offset == 20 and b.Position.X.Scale == 0
 end
 
 local function railKey(b: TextButton): string
@@ -139,13 +144,29 @@ local function layout()
 	end)
 	local tile = math.floor(84 * s)
 	local gap = math.floor(8 * s)
-	local rows = math.ceil(#rails / 2)
-	local total = rows * (tile + gap) - gap
-	for i, b in rails do
-		if b.Parent then
+	-- izquierda: tienda, mascotas, mejoras...  derecha: premios (misiones, regalos, semanal, ruleta)
+	local left, right = {}, {}
+	for _, b in rails do
+		table.insert(if RIGHT[railKey(b)] then right else left, b)
+	end
+	local pos: { [TextButton]: UDim2 } = {}
+	local function place(list: { TextButton }, onRight: boolean)
+		local rows = math.ceil(#list / 2)
+		local total = rows * (tile + gap) - gap
+		for i, b in list do
 			local col = (i - 1) % 2
 			local row = (i - 1) // 2
-			b.Position = UDim2.new(0, 14 + col * (tile + gap), 0.5, -total / 2 + row * (tile + gap) + 30 * s)
+			local y = -total / 2 + row * (tile + gap) + 30 * s
+			pos[b] = if onRight
+				then UDim2.new(1, -14 - tile - (1 - col) * (tile + gap), 0.5, y)
+				else UDim2.new(0, 14 + col * (tile + gap), 0.5, y)
+		end
+	end
+	place(left, false)
+	place(right, true)
+	for i, b in rails do
+		if b.Parent then
+			b.Position = pos[b] or b.Position
 			b.Size = UDim2.fromOffset(tile, tile)
 			local own = b:FindFirstChildOfClass("UIScale")
 			if own and own.Name == "AutoScale" then own:Destroy() end

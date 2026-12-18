@@ -1037,7 +1037,7 @@ RunService.RenderStepped:Connect(function(dt)
 			local hop = if left < 5 then math.abs(math.sin(s * 7)) * 0.12 else 0
 			root = e.base * CFrame.new(0, hop, 0) * CFrame.Angles(shake, s * 0.6, shake * 0.6)
 			if updateLabels and e.label then
-				e.label.Text = if left > 0 then e.name .. "\nNace en " .. mmss(left) else e.name .. "\n¡Naciendo!"
+				e.label.Text = if left > 0 then e.name .. "\nNace en " .. mmss(left) else e.name .. "\n✨ ¡Listo para abrir!"
 			end
 		elseif e.wander and e.bones.Body then
 			if far then

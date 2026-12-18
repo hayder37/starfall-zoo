@@ -59,18 +59,37 @@ local function outline(l: TextLabel, c: Color3?, th: number?)
 	s.Parent = l
 end
 
--- ===== Sonidos =====
-local tickSound = Instance.new("Sound")
-tickSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-tickSound.Volume = 0.25
-tickSound.Parent = gui
-local function ping(pitch: number, vol: number?)
-	local s = tickSound:Clone()
-	s.PlaybackSpeed = pitch
-	s.Volume = vol or 0.25
+-- ===== Sonidos (clic seco en cada casilla y campana según lo raro que salga) =====
+local TICKS = { "rbxassetid://94168405086729", "rbxassetid://95053890471316", "rbxassetid://94467662542102" }
+local CHIMES = { "rbxassetid://81200237742121", "rbxassetid://124959903033615", "rbxassetid://92611261051170", "rbxassetid://85343009717356", "rbxassetid://81975878080511" }
+local tickPool: { Sound } = {}
+for i = 1, 6 do
+	local s = Instance.new("Sound")
+	s.SoundId = TICKS[(i - 1) % #TICKS + 1]
+	s.Volume = 0.45
 	s.Parent = gui
+	tickPool[i] = s
+end
+local chimeSounds: { Sound } = {}
+for i, id in CHIMES do
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = 0.6
+	s.Parent = gui
+	chimeSounds[i] = s
+end
+local tickN = 0
+local function tick()
+	tickN += 1
+	local s = tickPool[(tickN - 1) % #tickPool + 1]
+	s.PlaybackSpeed = 0.95 + math.random() * 0.1
+	s.TimePosition = 0
 	s:Play()
-	task.delay(1, function() s:Destroy() end)
+end
+local function chime(level: number)
+	local s = chimeSounds[math.clamp(level, 1, #chimeSounds)]
+	s.TimePosition = 0
+	s:Play()
 end
 
 -- ===== Modelos =====
@@ -185,6 +204,8 @@ type Spec = {
 	tiles: { Tile },
 	win: number,
 	result: { title: string, sub: string, color: Color3, badge: string?, big: boolean, model: Model?, icon: string? },
+	level: number?, -- 1..5: qué campana suena al final
+	onDone: (() -> ())?,
 }
 
 local TILE, GAP = 150, 10
@@ -354,7 +375,7 @@ local function play(spec: Spec)
 		local idx = math.floor((winW / 2 - x) / stepW) + 1
 		if idx ~= lastIdx then
 			lastIdx = idx
-			ping(1.4 + math.min(0.6, (idx / #spec.tiles) * 0.6), 0.18)
+			tick()
 			local tf = tiles[idx]
 			if tf then
 				local sc = tf:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
@@ -386,14 +407,11 @@ local function play(spec: Spec)
 				st.Thickness = 5
 				st.Color = WHITE
 			end
-			for k, p in { 1.0, 1.26, 1.5, 2.0 } do
-				task.delay((k - 1) * 0.09, function() ping(p, 0.35) end)
-			end
 			task.wait(0.7)
 		end
 		local R = spec.result
 		flash(R.color, Z + 20)
-		ping(2.0, 0.4)
+		chime(spec.level or (if R.big then 4 else 2))
 		-- tarjeta del resultado
 		local card = Instance.new("Frame")
 		card.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -508,6 +526,9 @@ local function play(spec: Spec)
 			if closed then return end
 			closed = true
 			spinConn:Disconnect()
+			if spec.onDone then
+				task.spawn(spec.onDone)
+			end
 			TweenService:Create(csc, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Scale = 0.2 }):Play()
 			TweenService:Create(dim, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
 			task.delay(0.26, function()
@@ -596,8 +617,17 @@ local function hatchSpec(n: any): Spec?
 	end
 	local pct = math.floor((win.chance or 1) * 100 + 0.5)
 	local big = (rank == #list and #list > 1) or mut ~= nil or r.tier >= 6
+	local level = if mut then 5 elseif rank == #list and #list > 1 then 4 elseif n.new then 3 elseif rank > 1 then 2 else 1
+	local eggId = n.id
 	return {
-		title = "🥚 ¡Abriendo tu huevo! ✦ " .. r.name,
+		level = level,
+		onDone = function()
+			-- recién ahora el huevo se rompe en el corral
+			if type(eggId) == "string" then
+				ReplicatedStorage.Remotes.Action:FireServer({ a = "reelDone", id = eggId })
+			end
+		end,
+		title = "¡Abriendo tu huevo! • " .. r.name,
 		titleColor = r.color:Lerp(WHITE, 0.2),
 		tiles = tiles,
 		win = WIN,
@@ -645,6 +675,7 @@ local function spinSpec(n: any): Spec?
 	if n.egg then table.insert(parts, "Huevo " .. Rarities.byId[n.egg].name .. " a tu mochila") end
 	if n.luck then table.insert(parts, "Suerte x" .. Eco.LUCK_MULT .. " por " .. n.luck .. " min") end
 	return {
+		level = math.clamp(won.tier - 1, 1, 5),
 		title = "🎰 ¡Ruleta estelar!",
 		titleColor = GOLD,
 		tiles = tiles,
@@ -684,13 +715,30 @@ local function weeklyPop(n: any)
 	} :: any)
 end
 
+-- la rueda del panel terminó de girar: mostrar solo el premio
+local revealEvent = Instance.new("BindableEvent")
+revealEvent.Name = "Reveal"
+revealEvent.Parent = gui
+revealEvent.Event:Connect(function(n: any)
+	local s = spinSpec(n)
+	if s then
+		s.tiles = { s.tiles[s.win] }
+		s.win = 1
+		s.title = ""
+		table.insert(queue, s)
+	end
+end)
+
 notifyRemote.OnClientEvent:Connect(function(n: any)
 	if n.kind == "hatchRoll" then
 		local s = hatchSpec(n)
 		if s then table.insert(queue, s) end
 	elseif n.kind == "spinResult" then
-		local s = spinSpec(n)
-		if s then table.insert(queue, s) end
+		-- la ruleta gira en su propio panel; si no está abierto, se usa la tira
+		if not player:GetAttribute("WheelOpen") then
+			local s = spinSpec(n)
+			if s then table.insert(queue, s) end
+		end
 	elseif n.kind == "weekly" then
 		weeklyPop(n)
 	end

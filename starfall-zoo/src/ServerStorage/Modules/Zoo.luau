@@ -1150,6 +1150,20 @@ function Zoo.render(player: Player, items: { any }, slots: number, cps: number, 
 		if it and rarity and not it.hatching then
 			local egg = buildEgg(rarity, cf, it.hatchAt or 0)
 			egg.Name = it.id
+			if it.ready then
+				-- listo: se abre aquí (o con el botón de la pantalla)
+				egg:SetAttribute("Ready", true)
+				local pr = Instance.new("ProximityPrompt")
+				pr.Name = "OpenEgg"
+				pr.ActionText = "Abrir huevo"
+				pr.ObjectText = "Huevo " .. rarity.name
+				pr.HoldDuration = 0.4
+				pr.MaxActivationDistance = 14
+				pr.RequiresLineOfSight = false
+				pr:SetAttribute("EggId", it.id)
+				pr:SetAttribute("Owner", player.UserId)
+				pr.Parent = egg.PrimaryPart
+			end
 			egg.Parent = l.petsFolder
 		end
 	end
