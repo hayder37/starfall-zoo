@@ -1102,31 +1102,50 @@ local function petStart(l: Land, id: string): CFrame
 end
 
 -- items: mascotas con slot (viven en el corral) y huevos con inc (en incubadoras)
+-- Solo se rehace lo que cambió: las mascotas que siguen igual no se vuelven a crear
+-- (antes todas se congelaban y parpadeaban cada vez que pasaba algo).
 function Zoo.render(player: Player, items: { any }, slots: number, cps: number, dome: number, incCount: number)
 	local l = byPlayer[player]
 	if not l then
 		return
 	end
-	if l.dome ~= dome then
+	local L = l :: any
+	local domeChanged = l.dome ~= dome
+	if domeChanged then
 		l.dome = dome
 		l.model:SetAttribute("Radius", Economy.corralRadius(dome))
 		shape(l)
 	end
-	l.petsFolder:ClearAllChildren()
-	l.padsFolder:ClearAllChildren()
-	local pads = incPositions(l, incCount)
-	l.pads = pads
 	local byInc: { [number]: any } = {}
+	local want: { [string]: string } = {}
 	local placed = 0
 	for _, it in items do
 		if it.inc then
 			byInc[it.inc] = it
 		elseif it.slot and not it.hatching then
 			placed += 1
+			want[it.id] = string.format("%s|%s|%s", tostring(it.r), tostring(it.m), tostring((it :: any).sp))
+		end
+	end
+	-- mascotas
+	local have: { [string]: boolean } = {}
+	for _, m in l.petsFolder:GetChildren() do
+		if m:GetAttribute("Egg") or m:GetAttribute("DevLoop") then
+			continue
+		end
+		if domeChanged or want[m.Name] == nil or m:GetAttribute("Sig") ~= want[m.Name] then
+			m:Destroy()
+		else
+			have[m.Name] = true
+		end
+	end
+	for _, it in items do
+		if it.slot and not it.inc and not it.hatching and not have[it.id] then
 			local r = Rarities.byId[it.r]
 			local rig = r and buildPet(r, it.m, petStart(l, it.id), (it :: any).sp)
 			if rig then
 				rig.Name = it.id
+				rig:SetAttribute("Sig", want[it.id])
 				rig:SetAttribute("Home", l.center)
 				rig:SetAttribute("Radius", Economy.corralRadius(dome) - 3)
 				rig:SetAttribute("Inner", Zoo.HOUSE_R + 3)
@@ -1134,40 +1153,83 @@ function Zoo.render(player: Player, items: { any }, slots: number, cps: number, 
 			end
 		end
 	end
-	for s, cf in pads do
+	-- incubadoras: se rehacen solo si cambió algún huevo
+	local sigParts = { tostring(incCount), tostring(dome) }
+	for s = 1, incCount do
 		local it = byInc[s]
-		local rarity = it and Rarities.byId[it.r]
-		local color = if rarity then rarity.color else Color3.fromRGB(190, 170, 255)
-		local base = cyl(l.padsFolder, cf.Position + Vector3.new(0, 0.1, 0), 0.6, 3.6, Color3.fromRGB(255, 255, 255), nil, true)
-		base.Name = "Pedestal"
-		local top = cyl(l.padsFolder, cf.Position + Vector3.new(0, 0.45, 0), 0.1, 3, color, Enum.Material.Neon)
-		top.Name = "Pad"
-		top.Transparency = if rarity then 0.25 else 0.6
-		top.CanQuery = true
-		top:SetAttribute("Slot", s)
-		top:SetAttribute("Occupied", it ~= nil)
-		top:SetAttribute("ItemName", if it and rarity then "Huevo " .. rarity.name else "")
-		if it and rarity and not it.hatching then
-			local egg = buildEgg(rarity, cf, it.hatchAt or 0)
-			egg.Name = it.id
-			if it.ready then
-				-- listo: se abre aquí (o con el botón de la pantalla)
-				egg:SetAttribute("Ready", true)
-				local pr = Instance.new("ProximityPrompt")
-				pr.Name = "OpenEgg"
-				pr.ActionText = "Abrir huevo"
-				pr.ObjectText = "Huevo " .. rarity.name
-				pr.HoldDuration = 0.4
-				pr.MaxActivationDistance = 14
-				pr.RequiresLineOfSight = false
-				pr:SetAttribute("EggId", it.id)
-				pr:SetAttribute("Owner", player.UserId)
-				pr.Parent = egg.PrimaryPart
+		sigParts[#sigParts + 1] = if it then string.format("%s:%s:%s:%s:%s", it.id, it.r, tostring(it.ready), tostring(it.hatching), tostring(it.hatchAt)) else "-"
+	end
+	local padSig = table.concat(sigParts, ";")
+	if padSig ~= L.padSig or domeChanged then
+		L.padSig = padSig
+		for _, m in l.petsFolder:GetChildren() do
+			if m:GetAttribute("Egg") then
+				m:Destroy()
 			end
-			egg.Parent = l.petsFolder
+		end
+		l.padsFolder:ClearAllChildren()
+		local pads = incPositions(l, incCount)
+		l.pads = pads
+		for s, cf in pads do
+			local it = byInc[s]
+			local rarity = it and Rarities.byId[it.r]
+			local color = if rarity then rarity.color else Color3.fromRGB(190, 170, 255)
+			local base = cyl(l.padsFolder, cf.Position + Vector3.new(0, 0.1, 0), 0.6, 3.6, Color3.fromRGB(255, 255, 255), nil, true)
+			base.Name = "Pedestal"
+			local top = cyl(l.padsFolder, cf.Position + Vector3.new(0, 0.45, 0), 0.1, 3, color, Enum.Material.Neon)
+			top.Name = "Pad"
+			top.Transparency = if rarity then 0.25 else 0.6
+			top.CanQuery = true
+			top:SetAttribute("Slot", s)
+			top:SetAttribute("Occupied", it ~= nil)
+			top:SetAttribute("ItemName", if it and rarity then "Huevo " .. rarity.name else "")
+			top:SetAttribute("ItemId", if it then it.id else "")
+			top:SetAttribute("Ready", it ~= nil and it.ready == true)
+			if it and rarity and not it.hatching then
+				local egg = buildEgg(rarity, cf, it.hatchAt or 0)
+				egg.Name = it.id
+				if it.ready then
+					egg:SetAttribute("Ready", true)
+				end
+				egg.Parent = l.petsFolder
+			end
 		end
 	end
 	l.sub.Text = string.format("Nivel %d  •  %d/%d mascotas  •  %s/s", dome, placed, slots, Economy.format(cps))
+end
+
+-- Solo para probar: pone una mascota de esa especie al lado del jugador, haciendo su
+-- movimiento especial una y otra vez (no se guarda; se quita con devPetsClear)
+function Zoo.devPet(player: Player, key: string): boolean
+	local l = byPlayer[player]
+	local rid = key:match("^(%a+)")
+	local r = rid and Rarities.byId[rid]
+	if not (l and r) then
+		return false
+	end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local at = if root then CFrame.new(root.Position + root.CFrame.LookVector * 9 - Vector3.new(0, 2.5, 0)) else l.pads[1] or CFrame.new(l.center)
+	local rig = buildPet(r, nil, at, if key == rid then nil else key)
+	if not rig then
+		return false
+	end
+	rig.Name = "dev_" .. key
+	rig:SetAttribute("DevLoop", true)
+	rig:SetAttribute("Home", l.center)
+	rig:SetAttribute("Radius", Economy.corralRadius(l.dome) - 3)
+	rig:SetAttribute("Inner", Zoo.HOUSE_R + 3)
+	rig.Parent = l.petsFolder
+	return true
+end
+function Zoo.devPetsClear(player: Player)
+	local l = byPlayer[player]
+	if not l then return end
+	for _, m in l.petsFolder:GetChildren() do
+		if m:GetAttribute("DevLoop") then
+			m:Destroy()
+		end
+	end
 end
 
 function Zoo.padPosition(player: Player, inc: number): Vector3?

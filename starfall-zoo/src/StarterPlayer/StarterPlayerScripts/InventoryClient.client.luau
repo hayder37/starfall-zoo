@@ -48,12 +48,24 @@ local function refreshPrompt(pad: BasePart, prompt: ProximityPrompt)
 	local tool = equipped()
 	local occupied = pad:GetAttribute("Occupied") == true
 	local occName = (pad:GetAttribute("ItemName") :: string?) or ""
+	if pad:GetAttribute("Ready") == true then
+		-- huevo listo: la E lo ABRE (antes lo guardaba en la mochila)
+		prompt.Enabled = true
+		prompt.ActionText = "¡Abrir huevo!"
+		prompt.ObjectText = occName
+		prompt.HoldDuration = 0.15
+		prompt.MaxActivationDistance = 12
+		return
+	end
+	prompt.MaxActivationDistance = 6
 	if tool then
+		prompt.HoldDuration = 0.15
 		prompt.Enabled = true
 		prompt.ActionText = if occupied then "Cambiar" else "Poner aquí"
 		prompt.ObjectText = tool.Name
 	elseif occupied then
 		prompt.Enabled = true
+		prompt.HoldDuration = 0.8 -- mantener un poco: así no se guarda sin querer
 		prompt.ActionText = "Guardar en mochila"
 		prompt.ObjectText = occName
 	else
@@ -74,6 +86,11 @@ end
 local function usePad(pad: BasePart)
 	local slot = pad:GetAttribute("Slot")
 	if typeof(slot) ~= "number" then return end
+	if pad:GetAttribute("Ready") == true then
+		local id = pad:GetAttribute("ItemId")
+		actionRemote:FireServer({ a = "open", id = if typeof(id) == "string" and id ~= "" then id else nil })
+		return
+	end
 	local tool = equipped()
 	if tool then
 		actionRemote:FireServer({ a = "slotSet", slot = slot, id = tool:GetAttribute("ItemId") })
@@ -98,6 +115,9 @@ local function addPad(pad: Instance)
 		usePad(pad)
 	end)
 	pad:GetAttributeChangedSignal("Occupied"):Connect(function()
+		refreshPrompt(pad, prompt)
+	end)
+	pad:GetAttributeChangedSignal("Ready"):Connect(function()
 		refreshPrompt(pad, prompt)
 	end)
 end
@@ -188,7 +208,7 @@ end
 -- tocar una mascota de tu corral (E) para guardarla en la mochila
 local petPrompts: { [Model]: boolean } = {}
 local function addPetPrompt(m: Instance)
-	if not m:IsA("Model") or m:GetAttribute("Egg") or petPrompts[m] then return end
+	if not m:IsA("Model") or m:GetAttribute("Egg") or m:GetAttribute("DevLoop") or petPrompts[m] then return end
 	local body = m:FindFirstChild("Body") :: BasePart?
 	if not body then return end
 	petPrompts[m] = true

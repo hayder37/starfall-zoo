@@ -1059,6 +1059,18 @@ end
 handlers.open = function(player, p, msg)
 	openEgg(player, p, if type(msg.id) == "string" then msg.id else nil)
 end
+-- Prueba de animaciones del corral: solo el dueño del juego (o en Studio)
+local function canDev(player: Player): boolean
+	return game:GetService("RunService"):IsStudio() or player.UserId == game.CreatorId
+end
+handlers.devPet = function(player, _p, msg)
+	if not canDev(player) or type(msg.key) ~= "string" then return end
+	Zoo.devPet(player, msg.key)
+end
+handlers.devPetsClear = function(player, _p, _msg)
+	if not canDev(player) then return end
+	Zoo.devPetsClear(player)
+end
 handlers.reelDone = function(player, p, msg)
 	if type(msg.id) ~= "string" then return end
 	local it = findPet(p, msg.id)

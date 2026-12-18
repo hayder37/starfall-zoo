@@ -357,6 +357,31 @@ local function track(model: Model)
 		end
 	end
 	entries[model] = e
+	if model:GetAttribute("DevLoop") then
+		-- mascota de prueba: hace su movimiento especial una y otra vez, con su nombre encima
+		local ex = e :: any
+		ex.dev = true
+		e.nextSpecial = os.clock() + 1
+		local body = model:FindFirstChild("Body") :: BasePart?
+		if body then
+			local bb = Instance.new("BillboardGui")
+			bb.Size = UDim2.fromOffset(260, 46)
+			bb.StudsOffset = Vector3.new(0, 4.5, 0)
+			bb.AlwaysOnTop = true
+			local tl = Instance.new("TextLabel")
+			tl.Size = UDim2.fromScale(1, 1)
+			tl.BackgroundTransparency = 1
+			tl.Font = Enum.Font.FredokaOne
+			tl.TextScaled = true
+			tl.TextColor3 = Color3.new(1, 1, 1)
+			tl.TextStrokeTransparency = 0.2
+			local key = model.Name:gsub("^dev_", "")
+			local sp = SPECIES[key]
+			tl.Text = key .. "  •  " .. (if sp then sp.special else "?")
+			tl.Parent = bb
+			bb.Parent = body
+		end
+	end
 	model.AncestryChanged:Connect(function()
 		if not model:IsDescendantOf(workspace) then
 			entries[model] = nil
@@ -485,6 +510,9 @@ local function endSpecial(e: Entry)
 	e.pause = 0.5 + e.rnd:NextNumber() * 1.5
 	local sp = SPECIES[e.kind]
 	e.nextSpecial = os.clock() + (if sp then sp.every else 12) * (0.7 + e.rnd:NextNumber() * 0.8)
+	if (e :: any).dev then
+		e.nextSpecial = os.clock() + 1.5 -- prueba: lo repite enseguida
+	end
 	if e.trail then e.trail.Enabled = false end
 	e.target = pickTarget(e)
 end
@@ -1185,6 +1213,14 @@ RunService.RenderStepped:Connect(function(dt)
 		local root: CFrame
 		if e.egg then
 			if far then continue end
+			if not e.label then
+				-- a veces el letrero llega después que el huevo: lo buscamos de nuevo (así no se queda sin reloj)
+				local lb = e.model:FindFirstChild("Text", true) :: TextLabel?
+				if lb then
+					e.label = lb
+					e.name = lb.Text
+				end
+			end
 			local left = e.hatchAt - now
 			local k = math.clamp(1 - left / 30, 0.05, 1)
 			local shake = math.sin(s * (3 + k * 9)) * (0.02 + k * 0.07)
