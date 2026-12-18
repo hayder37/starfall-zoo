@@ -785,7 +785,7 @@ hatchFx.OnClientEvent:Connect(function(rarityId: string, position: Vector3, owne
 		-- la especie que tocó (nombre y modelo propios, coreografía de su rareza)
 		local info = Rarities.pet(rarityId, sp)
 		-- cada especie con su propia coreografía (si la tiene); si no, la de su rareza
-		local own = if info.key ~= rarityId and Choreo.has(info.key, info.key) then info.key else nil
+		local own = if Choreo.has(info.key, info.key) then info.key else nil
 		local view = setmetatable({ creature = info.creature, species = info.species, rig = info.key, choreo = own }, { __index = rarity })
 		spawnPet(view :: any, position, ownerName, ownerUserId or 0)
 	end
