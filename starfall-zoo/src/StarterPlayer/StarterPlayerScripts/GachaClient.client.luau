@@ -12,6 +12,7 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 local Eco = require(ReplicatedStorage.Shared.Economy)
 local Rarities = require(ReplicatedStorage.Shared.Rarities)
+local PrizeArt = require(ReplicatedStorage.Shared.PrizeArt)
 local notifyRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 local assets = ReplicatedStorage:WaitForChild("Assets")
 
@@ -197,7 +198,7 @@ local function flash(color: Color3, z: number)
 end
 
 -- ===== La tira (reel) =====
-export type Tile = { key: string?, egg: string?, icon: string?, label: string, color: Color3, mut: string? }
+export type Tile = { key: string?, egg: string?, art: string?, icon: string?, label: string, color: Color3, mut: string? }
 type Spec = {
 	title: string,
 	titleColor: Color3,
@@ -240,6 +241,8 @@ local function makeTile(parent: Instance, t: Tile, i: number): Frame
 	holder.Parent = f
 	if t.key then
 		view(holder, petModel(t.key), 0.8)
+	elseif t.art then
+		view(holder, PrizeArt.build(t.art), 0.85)
 	elseif t.egg then
 		view(holder, eggModel(t.egg), 1.0)
 	else
@@ -644,7 +647,7 @@ end
 
 -- ===== Ruleta: la tira con los premios =====
 local function prizeTile(pr: any): Tile
-	return { egg = pr.egg, icon = pr.icon, label = pr.label, color = TIER_COLORS[pr.tier] or WHITE }
+	return { art = pr.art, egg = pr.egg, icon = pr.icon, label = pr.label, color = TIER_COLORS[pr.tier] or WHITE }
 end
 local function spinSpec(n: any): Spec?
 	local prizes = Eco.SPIN_PRIZES
@@ -673,7 +676,12 @@ local function spinSpec(n: any): Spec?
 	local parts = {}
 	if n.coins and n.coins > 0 then table.insert(parts, "+★" .. Eco.format(n.coins)) end
 	if n.egg then table.insert(parts, "Huevo " .. Rarities.byId[n.egg].name .. " a tu mochila") end
-	if n.luck then table.insert(parts, "Suerte x" .. Eco.LUCK_MULT .. " por " .. n.luck .. " min") end
+	if type(n.potion) == "table" then
+		for k, c in n.potion do
+			local d = Eco.POTIONS[k]
+			if d then table.insert(parts, (if c > 1 then c .. "x " else "") .. d.name) end
+		end
+	end
 	return {
 		level = math.clamp(won.tier - 1, 1, 5),
 		title = "🎰 ¡Ruleta estelar!",
@@ -686,7 +694,7 @@ local function spinSpec(n: any): Spec?
 			color = TIER_COLORS[won.tier] or GOLD,
 			badge = if won.tier >= 5 then "¡INCREÍBLE!" elseif won.tier >= 4 then "¡QUÉ SUERTE!" else nil,
 			big = won.tier >= 4,
-			model = if won.egg then eggModel(won.egg) else nil,
+			model = PrizeArt.build(won.art),
 			icon = won.icon,
 		},
 	}
@@ -699,7 +707,12 @@ local function weeklyPop(n: any)
 	local parts = {}
 	if n.coins and n.coins > 0 then table.insert(parts, "+★" .. Eco.format(n.coins)) end
 	if n.egg then table.insert(parts, "Huevo " .. Rarities.byId[n.egg].name) end
-	if n.luck then table.insert(parts, "Suerte x" .. Eco.LUCK_MULT .. " · " .. n.luck .. " min") end
+	if type(n.potion) == "table" then
+		for k, c in n.potion do
+			local d = Eco.POTIONS[k]
+			if d then table.insert(parts, (if c > 1 then c .. "x " else "") .. d.name) end
+		end
+	end
 	local col = if n.big then GOLD else Color3.fromRGB(255, 130, 90)
 	table.insert(queue, {
 		title = "", titleColor = col, tiles = { { icon = prize.icon, label = "", color = col } }, win = 1,
@@ -709,7 +722,7 @@ local function weeklyPop(n: any)
 			color = col,
 			badge = if n.big then "¡GRAN PREMIO!" else "RACHA " .. n.day .. "/7",
 			big = n.big == true,
-			model = if n.egg then eggModel(n.egg) else nil,
+			model = PrizeArt.build(prize.art),
 			icon = prize.icon,
 		},
 	} :: any)

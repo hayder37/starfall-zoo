@@ -170,25 +170,38 @@ Economy.LUCK_MULT = 2
 -- Premio semanal: racha de 7 días, cada día mejor (si faltas un día vuelves al día 1).
 -- coins + cpsSec segundos de tu producción; egg = huevo; luck = minutos de suerte x2.
 Economy.WEEKLY = {
-	{ coins = 500, cpsSec = 60, icon = "★" },
-	{ coins = 1000, cpsSec = 120, icon = "★" },
-	{ egg = "Rare", icon = "🥚" },
-	{ coins = 2500, cpsSec = 300, luck = 10, icon = "🍀" },
-	{ egg = "Epic", icon = "🥚" },
-	{ coins = 6000, cpsSec = 600, luck = 20, icon = "💰" },
-	{ coins = 15000, cpsSec = 1200, egg = "Mythic", luck = 30, icon = "👑", big = true },
+	{ coins = 500, cpsSec = 60, icon = "★", art = "coin1" },
+	{ coins = 1000, cpsSec = 120, icon = "★", art = "coin3" },
+	{ egg = "Rare", icon = "🥚", art = "egg:Rare" },
+	{ coins = 2500, cpsSec = 300, potion = { luck = 1 }, icon = "🍀", art = "potion_luck" },
+	{ egg = "Epic", icon = "🥚", art = "egg:Epic" },
+	{ coins = 6000, cpsSec = 600, potion = { money = 1 }, icon = "💰", art = "potion_money" },
+	{ coins = 15000, cpsSec = 1200, egg = "Mythic", potion = { money = 1, luck = 1 }, icon = "👑", art = "egg:Mythic", big = true },
 }
+
+-- Pociones: se guardan y se usan cuando quieras. Duplican el dinero o la suerte por unos minutos
+-- (si ya hay una activa, el tiempo se suma).
+Economy.POTIONS = {
+	money = { name = "Poción de dinero", short = "Dinero x2", minutes = 10, mult = 2, color = Color3.fromRGB(255, 200, 50), art = "potion_money", baseCost = 2500, cpsSec = 400 },
+	luck = { name = "Poción de suerte", short = "Suerte x2", minutes = 10, mult = 2, color = Color3.fromRGB(80, 230, 110), art = "potion_luck", baseCost = 2000, cpsSec = 300 },
+}
+Economy.POTION_ORDER = { "money", "luck" }
+function Economy.potionPrice(kind: string, cps: number): number
+	local d = Economy.POTIONS[kind]
+	if not d then return math.huge end
+	return math.floor((d.baseCost + cps * d.cpsSec) / 50) * 50
+end
 
 -- Ruleta estelar: 1 tirada gratis al día (+1 por abrir el cofre de misiones). w = peso.
 Economy.SPIN_PRIZES = {
-	{ id = "c1", label = "Monedas", icon = "★", w = 30, coins = 300, cpsSec = 60, tier = 1 },
-	{ id = "c2", label = "Muchas monedas", icon = "★", w = 20, coins = 1000, cpsSec = 180, tier = 2 },
-	{ id = "luck", label = "Suerte x2 · 10 min", icon = "🍀", w = 16, luck = 10, tier = 2 },
-	{ id = "rare", label = "Huevo Raro", icon = "🥚", w = 14, egg = "Rare", tier = 3 },
-	{ id = "c3", label = "Bolsa de monedas", icon = "💰", w = 9, coins = 3000, cpsSec = 600, tier = 3 },
-	{ id = "epic", label = "Huevo Épico", icon = "🥚", w = 7, egg = "Epic", tier = 4 },
-	{ id = "leg", label = "Huevo Legendario", icon = "🥚", w = 3, egg = "Legendary", tier = 5 },
-	{ id = "jack", label = "¡PREMIO MAYOR!", icon = "💎", w = 1, coins = 20000, cpsSec = 3600, luck = 30, tier = 6 },
+	{ id = "c1", label = "Monedas", icon = "★", art = "coin1", w = 28, coins = 300, cpsSec = 60, tier = 1 },
+	{ id = "lpot", label = "Poción de suerte", icon = "🍀", art = "potion_luck", w = 16, potion = { luck = 1 }, tier = 2 },
+	{ id = "c2", label = "Muchas monedas", icon = "★", art = "coin3", w = 18, coins = 1000, cpsSec = 180, tier = 2 },
+	{ id = "rare", label = "Huevo Raro", icon = "🥚", art = "egg:Rare", w = 14, egg = "Rare", tier = 3 },
+	{ id = "mpot", label = "Poción de dinero", icon = "💰", art = "potion_money", w = 11, potion = { money = 1 }, tier = 3 },
+	{ id = "epic", label = "Huevo Épico", icon = "🥚", art = "egg:Epic", w = 8, egg = "Epic", tier = 4 },
+	{ id = "leg", label = "Huevo Legendario", icon = "🥚", art = "egg:Legendary", w = 4, egg = "Legendary", tier = 5 },
+	{ id = "jack", label = "¡PREMIO MAYOR!", icon = "💎", art = "gem", w = 1, coins = 20000, cpsSec = 3600, potion = { money = 2, luck = 2 }, tier = 6 },
 }
 
 -- Oleadas: cada 5 minutos un resumen

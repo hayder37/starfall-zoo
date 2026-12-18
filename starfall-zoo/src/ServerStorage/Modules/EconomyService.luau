@@ -269,8 +269,24 @@ local function weaponOf(p: Profile)
 	return Eco.WEAPON_BY_ID[p.weapon] or Eco.WEAPONS[1]
 end
 
+-- pociones guardadas y efectos activos (hasta cuándo)
+local function potionsOf(p: Profile): { [string]: number }
+	local q = p :: any
+	if type(q.potions) ~= "table" then q.potions = { money = 0, luck = 0 } end
+	return q.potions
+end
+local function boostsOf(p: Profile): { [string]: number }
+	local q = p :: any
+	if type(q.boost) ~= "table" then q.boost = { money = 0, luck = 0 } end
+	return q.boost
+end
+local function boostActive(p: Profile, k: string): boolean
+	return (boostsOf(p)[k] or 0) > os.time()
+end
+
 local function luckOf(p: Profile): number
 	return Eco.luck(p.up.luck or 0) * (if p.luckUntil > os.time() then Eco.LUCK_MULT else 1)
+		* (if boostActive(p, "luck") then Eco.POTIONS.luck.mult else 1)
 end
 
 local function cpsOf(p: Profile): number
@@ -279,7 +295,7 @@ local function cpsOf(p: Profile): number
 		if producing(pet) then
 			local r = rarityOf(pet)
 			if r then
-				total += Eco.petCps(r.tier, pet.m)
+				total += Eco.petCps(r.tier, pet.m, (pet :: any).sp)
 			end
 		end
 	end
@@ -301,7 +317,7 @@ local function petValue(pet: Pet): number
 	if not r then
 		return 0
 	end
-	local v = Eco.petCps(r.tier, pet.m) * Eco.SELL_FACTOR
+	local v = Eco.petCps(r.tier, pet.m, (pet :: any).sp) * Eco.SELL_FACTOR
 	return math.floor(if pet.egg then Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL else v)
 end
 
@@ -645,6 +661,8 @@ local function sendState(player: Player)
 		mis = ensureMissions(player, p),
 		week = weeklyInfo(p),
 		spins = spinsOf(p),
+		potions = potionsOf(p),
+		boost = boostsOf(p),
 	})
 end
 
@@ -807,6 +825,9 @@ local function missionEvent(player: Player, p: Profile, id: string, amount: numb
 end
 
 local function addCoins(player: Player, p: Profile, amount: number)
+	if amount > 0 and boostActive(p, "money") then
+		amount *= Eco.POTIONS.money.mult -- poción de dinero
+	end
 	missionEvent(player, p, "coins", amount)
 	p.coins += amount
 	p.total += amount
@@ -1327,7 +1348,41 @@ local function grantPrize(player: Player, p: Profile, prize: any): (number, stri
 		table.insert(p.pets, { id = newId(), r = prize.egg, m = rollMutation(), egg = true })
 		egg = prize.egg
 	end
+	if type(prize.potion) == "table" then
+		local pots = potionsOf(p)
+		for k, n in prize.potion do
+			if Eco.POTIONS[k] then
+				pots[k] = (pots[k] or 0) + n
+			end
+		end
+	end
 	return coins, egg
+end
+
+-- ===== Pociones =====
+handlers.usePotion = function(player, p, msg)
+	local k = msg.k
+	local def = type(k) == "string" and Eco.POTIONS[k]
+	if not def then return end
+	local pots = potionsOf(p)
+	if (pots[k] or 0) < 1 then return end
+	pots[k] -= 1
+	local b = boostsOf(p)
+	b[k] = math.max(b[k] or 0, os.time()) + def.minutes * 60
+	notify(player, { kind = "potionUsed", k = k, untilT = b[k] })
+end
+handlers.buyPotion = function(player, p, msg)
+	local k = msg.k
+	if type(k) ~= "string" or not Eco.POTIONS[k] then return end
+	local price = Eco.potionPrice(k, cpsOf(p))
+	if p.coins < price then
+		notify(player, { kind = "error", text = "Te faltan monedas para esa poción." })
+		return
+	end
+	p.coins -= price
+	local pots = potionsOf(p)
+	pots[k] = (pots[k] or 0) + 1
+	notify(player, { kind = "potionBought", k = k })
 end
 
 -- ===== Premio semanal: racha de 7 días, cada día mejor =====
@@ -1353,7 +1408,7 @@ handlers.weekly = function(player, p, _msg)
 	local w = (p :: any).week
 	w.streak = info.day
 	w.last = today()
-	notify(player, { kind = "weekly", day = info.day, coins = coins, egg = egg, luck = prize.luck, big = prize.big })
+	notify(player, { kind = "weekly", day = info.day, coins = coins, egg = egg, potion = prize.potion, big = prize.big })
 end
 
 -- ===== Ruleta estelar: 1 tirada gratis al día =====
@@ -1384,7 +1439,7 @@ handlers.spin = function(player, p, _msg)
 	end
 	local prize = Eco.SPIN_PRIZES[index]
 	local coins, egg = grantPrize(player, p, prize)
-	notify(player, { kind = "spinResult", i = index, coins = coins, egg = egg, luck = prize.luck, spins = q.spins })
+	notify(player, { kind = "spinResult", i = index, coins = coins, egg = egg, potion = prize.potion, spins = q.spins })
 end
 
 local HUB_CF = CFrame.lookAt(Vector3.new(0, 6, 72), Vector3.new(0, 6, 0))
