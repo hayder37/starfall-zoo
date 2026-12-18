@@ -1898,6 +1898,252 @@ renderers.missions = function()
 	end
 end
 missionsBtn.Activated:Connect(function() openPanel("missions") end)
+
+-- ===== Premio semanal (racha de 7 días) y Ruleta estelar =====
+local function railBadge(btn: TextButton): TextLabel
+	local b = misBadge:Clone()
+	b.Text = "!"
+	b.Visible = false
+	b.Parent = btn
+	return b
+end
+local weeklyBtn = railButton("Semanal", 0)
+local spinBtn = railButton("Ruleta", 0)
+local weekBadge = railBadge(weeklyBtn)
+local spinBadge = railBadge(spinBtn)
+local function updateGachaBadges()
+	local w = state and state.week
+	weekBadge.Visible = w ~= nil and not w.claimed
+	local sp = state and state.spins or 0
+	spinBadge.Visible = sp > 0
+	spinBadge.Text = tostring(sp)
+end
+
+local WEEK_COLORS = {
+	Color3.fromRGB(120, 150, 210), Color3.fromRGB(90, 170, 255), Color3.fromRGB(80, 200, 140), Color3.fromRGB(160, 120, 255),
+	Color3.fromRGB(255, 120, 200), Color3.fromRGB(255, 150, 60), Color3.fromRGB(255, 200, 50),
+}
+PANEL_ACCENT.weekly = Color3.fromRGB(255, 100, 70)
+PANEL_ACCENT.spin = Color3.fromRGB(215, 60, 200)
+local weekPanel = makePanel("weekly", "Premio semanal")
+widen(weekPanel, 820)
+;(weekPanel.frame:FindFirstChildOfClass("UISizeConstraint") :: UISizeConstraint).MaxSize = Vector2.new(820, 560)
+local function weekCard(parent: Instance, d: number, w: any, big: boolean): Frame
+	local prize = Eco.WEEKLY[d] :: any
+	local col = WEEK_COLORS[d]
+	local claimedIt = d < w.day or (d == w.day and w.claimed)
+	local today = d == w.day and not w.claimed
+	local f = Instance.new("Frame")
+	f.BackgroundColor3 = col:Lerp(BG, if claimedIt then 0.85 else 0.55)
+	corner(f, 16)
+	local g = Instance.new("UIGradient")
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(140, 130, 170))
+	g.Rotation = 90
+	g.Parent = f
+	local st = Instance.new("UIStroke")
+	st.Color = if today then Color3.fromRGB(255, 235, 120) else col
+	st.Thickness = if today then 4 else 2
+	st.Transparency = if claimedIt then 0.5 else 0
+	st.Parent = f
+	f.Parent = parent
+	local head = outlined(label(f, "DÍA " .. d, if big then 20 else 15, Color3.new(1, 1, 1), Enum.Font.FredokaOne))
+	head.Position = UDim2.fromOffset(0, 6)
+	head.Size = UDim2.new(1, 0, 0, 22)
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency = 1
+	holder.Position = UDim2.new(0, 6, 0, 30)
+	holder.Size = UDim2.new(1, -12, 1, -84)
+	holder.Parent = f
+	if prize.egg then
+		modelViewport(holder, eggModel(prize.egg), 1.1, false)
+	else
+		local ic = label(holder, prize.icon, 40, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		ic.Size = UDim2.fromScale(1, 1)
+		ic.TextScaled = true
+	end
+	local parts = {}
+	if prize.coins then table.insert(parts, "★ " .. Eco.format(math.floor(prize.coins + (state.cps or 0) * (prize.cpsSec or 0)))) end
+	if prize.egg then
+		local er = Rarities.byId[prize.egg]
+		table.insert(parts, "Huevo " .. (if er then er.name else prize.egg))
+	end
+	if prize.luck then table.insert(parts, "🍀 " .. prize.luck .. " min") end
+	local desc = outlined(label(f, table.concat(parts, "\n"), if big then 16 else 13, Color3.fromRGB(255, 240, 200), Enum.Font.FredokaOne))
+	desc.AnchorPoint = Vector2.new(0, 1)
+	desc.Position = UDim2.new(0, 4, 1, -6)
+	desc.Size = UDim2.new(1, -8, 0, 48)
+	if claimedIt then
+		local ok = label(f, "✅", 44, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		ok.Size = UDim2.fromScale(1, 1)
+		ok.ZIndex = 4
+		ok.BackgroundTransparency = 0.45
+		ok.BackgroundColor3 = Color3.new(0, 0, 0)
+		corner(ok, 16)
+	elseif today then
+		local sc = Instance.new("UIScale")
+		sc.Parent = f
+		task.spawn(function()
+			while f.Parent do
+				sc.Scale = 1 + math.abs(math.sin(os.clock() * 3)) * 0.05
+				task.wait()
+			end
+		end)
+		local hoy = pill(f, "¡HOY!", Color3.fromRGB(235, 60, 80))
+		hoy.AnchorPoint = Vector2.new(1, 0)
+		hoy.Position = UDim2.new(1, 6, 0, -8)
+		hoy.ZIndex = 5
+	else
+		local lock = label(f, "🔒", 18, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		lock.AnchorPoint = Vector2.new(1, 0)
+		lock.Position = UDim2.new(1, -6, 0, 6)
+		lock.Size = UDim2.fromOffset(22, 22)
+	end
+	return f
+end
+renderers.weekly = function()
+	local w = state and state.week
+	if not w then return end
+	local body = weekPanel.body
+	for _, c in body:GetChildren() do
+		if c:IsA("GuiObject") then c:Destroy() end
+	end
+	weekPanel.sub.Text = if w.claimed then "⏱ Vuelve en " .. hms(untilReset()) .. " por el día " .. (w.day % 7 + 1) .. "  •  ¡No pierdas tu racha!" else "Entra cada día: cada premio es mejor que el anterior. Si faltas un día, vuelves al día 1."
+	local grid = Instance.new("Frame")
+	grid.BackgroundTransparency = 1
+	grid.Size = UDim2.new(1, -8, 0, 400)
+	grid.Parent = body
+	-- días 1-6 en dos filas de 3, el día 7 grande a la derecha
+	for d = 1, 6 do
+		local c = weekCard(grid, d, w, false)
+		local col = (d - 1) % 3
+		local row = (d - 1) // 3
+		c.Position = UDim2.new(col * 0.21, 4, 0, 8 + row * 196)
+		c.Size = UDim2.new(0.2, -6, 0, 186)
+	end
+	local seven = weekCard(grid, 7, w, true)
+	seven.Position = UDim2.new(0.63, 4, 0, 8)
+	seven.Size = UDim2.new(0.37, -10, 0, 382)
+	local crown = label(seven, "👑 GRAN PREMIO", 18, Color3.fromRGB(255, 225, 120), Enum.Font.FredokaOne)
+	crown.Position = UDim2.fromOffset(0, 28)
+	crown.Size = UDim2.new(1, 0, 0, 22)
+	outlined(crown)
+	local btn = button(weekPanel.footer, if w.claimed then "✔ Reclamado hoy" else "🎁 ¡Reclamar día " .. w.day .. "!", if w.claimed then Color3.fromRGB(40, 34, 64) else GREEN, if w.claimed then MUTED else Color3.fromRGB(20, 45, 25))
+	for _, c in weekPanel.footer:GetChildren() do
+		if c:IsA("TextButton") and c ~= btn then c:Destroy() end
+	end
+	btn.Size = UDim2.fromOffset(260, 44)
+	btn.TextSize = 20
+	btn.Activated:Connect(function()
+		if not w.claimed then
+			act({ a = "weekly" })
+			weekPanel.frame.Visible = false
+			openName = nil
+		end
+	end)
+end
+weeklyBtn.Activated:Connect(function() openPanel("weekly") end)
+
+local spinPanel = makePanel("spin", "Ruleta estelar")
+widen(spinPanel, 760)
+;(spinPanel.frame:FindFirstChildOfClass("UISizeConstraint") :: UISizeConstraint).MaxSize = Vector2.new(760, 470)
+renderers.spin = function()
+	local body = spinPanel.body
+	for _, c in body:GetChildren() do
+		if c:IsA("GuiObject") or c:IsA("UIGridLayout") then c:Destroy() end
+	end
+	local sp = state and state.spins or 0
+	spinPanel.sub.Text = "1 tirada gratis cada día  •  +1 al abrir el cofre de misiones  •  Nueva gratis en " .. hms(untilReset())
+	local gl = Instance.new("UIGridLayout")
+	gl.CellSize = UDim2.fromOffset(160, 150)
+	gl.CellPadding = UDim2.fromOffset(10, 10)
+	gl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	gl.Parent = body
+	local total = 0
+	for _, p in Eco.SPIN_PRIZES do total += p.w end
+	local TC = { Color3.fromRGB(150, 160, 190), Color3.fromRGB(110, 165, 255), Color3.fromRGB(190, 110, 255), Color3.fromRGB(255, 110, 190), Color3.fromRGB(255, 200, 60), Color3.fromRGB(255, 90, 70) }
+	for _, p in Eco.SPIN_PRIZES do
+		local col = TC[p.tier] or GOLD
+		local f = Instance.new("Frame")
+		f.BackgroundColor3 = col:Lerp(BG, 0.6)
+		corner(f, 16)
+		local st = Instance.new("UIStroke")
+		st.Color = col
+		st.Thickness = if p.tier >= 5 then 3.5 else 2
+		st.Parent = f
+		local g = Instance.new("UIGradient")
+		g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(140, 130, 170))
+		g.Rotation = 90
+		g.Parent = f
+		f.Parent = body
+		local holder = Instance.new("Frame")
+		holder.BackgroundTransparency = 1
+		holder.Position = UDim2.fromOffset(8, 6)
+		holder.Size = UDim2.new(1, -16, 1, -60)
+		holder.Parent = f
+		if p.egg then
+			modelViewport(holder, eggModel(p.egg), 1.1, false)
+		else
+			local ic = label(holder, p.icon, 40, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+			ic.Size = UDim2.fromScale(1, 1)
+			ic.TextScaled = true
+		end
+		local nm = outlined(label(f, p.label, 14, Color3.new(1, 1, 1), Enum.Font.FredokaOne))
+		nm.AnchorPoint = Vector2.new(0, 1)
+		nm.Position = UDim2.new(0, 4, 1, -26)
+		nm.Size = UDim2.new(1, -8, 0, 20)
+		local pct = p.w / total * 100
+		local ch = pill(f, string.format(if pct < 10 then "%.1f%%" else "%d%%", pct), col:Lerp(Color3.new(0, 0, 0), 0.35))
+		ch.AnchorPoint = Vector2.new(0.5, 1)
+		ch.Position = UDim2.new(0.5, 0, 1, -4)
+	end
+	for _, c in spinPanel.footer:GetChildren() do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	local btn = button(spinPanel.footer, if sp > 0 then "🎰 ¡GIRAR! (" .. sp .. ")" else "⏱ Sin tiradas", if sp > 0 then Color3.fromRGB(255, 200, 60) else Color3.fromRGB(40, 34, 64), if sp > 0 then Color3.fromRGB(70, 40, 5) else MUTED)
+	btn.Size = UDim2.fromOffset(260, 44)
+	btn.TextSize = 21
+	btn.Activated:Connect(function()
+		if (state and state.spins or 0) > 0 then
+			act({ a = "spin" })
+			spinPanel.frame.Visible = false
+			openName = nil
+		end
+	end)
+end
+spinBtn.Activated:Connect(function() openPanel("spin") end)
+
+-- avisos del servidor
+notifyRemote.OnClientEvent:Connect(function(n: any)
+	if not state then return end
+	if n.kind == "weekly" then
+		state.week = { day = n.day, claimed = true }
+	elseif n.kind == "spinResult" then
+		state.spins = n.spins
+	elseif n.kind == "misChest" and n.spin then
+		state.spins = (state.spins or 0) + 1
+		task.delay(1.5, function()
+			toast("🎰 ¡Ganaste una tirada extra de la Ruleta estelar!", Color3.fromRGB(215, 60, 200), false)
+		end)
+	else
+		return
+	end
+	updateGachaBadges()
+end)
+local askedWeekly = false
+stateRemote.OnClientEvent:Connect(function()
+	task.defer(function()
+		updateGachaBadges()
+		-- al entrar: abrir el calendario si hay premio esperando (después del tutorial inicial)
+		if not askedWeekly and state and state.week and not state.week.claimed and (state.tut or 99) > 1 then
+			askedWeekly = true
+			task.delay(2.5, function()
+				if openName == nil then
+					openPanel("weekly")
+				end
+			end)
+		end
+	end)
+end)
 -- el cofre listo salta y el reloj de reinicio corre
 RunService.RenderStepped:Connect(function()
 	if openName ~= "missions" then return end

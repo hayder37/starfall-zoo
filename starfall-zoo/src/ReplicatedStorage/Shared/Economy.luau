@@ -167,6 +167,30 @@ Economy.GIFTS = {
 }
 Economy.LUCK_MULT = 2
 
+-- Premio semanal: racha de 7 días, cada día mejor (si faltas un día vuelves al día 1).
+-- coins + cpsSec segundos de tu producción; egg = huevo; luck = minutos de suerte x2.
+Economy.WEEKLY = {
+	{ coins = 500, cpsSec = 60, icon = "★" },
+	{ coins = 1000, cpsSec = 120, icon = "★" },
+	{ egg = "Rare", icon = "🥚" },
+	{ coins = 2500, cpsSec = 300, luck = 10, icon = "🍀" },
+	{ egg = "Epic", icon = "🥚" },
+	{ coins = 6000, cpsSec = 600, luck = 20, icon = "💰" },
+	{ coins = 15000, cpsSec = 1200, egg = "Mythic", luck = 30, icon = "👑", big = true },
+}
+
+-- Ruleta estelar: 1 tirada gratis al día (+1 por abrir el cofre de misiones). w = peso.
+Economy.SPIN_PRIZES = {
+	{ id = "c1", label = "Monedas", icon = "★", w = 30, coins = 300, cpsSec = 60, tier = 1 },
+	{ id = "c2", label = "Muchas monedas", icon = "★", w = 20, coins = 1000, cpsSec = 180, tier = 2 },
+	{ id = "luck", label = "Suerte x2 · 10 min", icon = "🍀", w = 16, luck = 10, tier = 2 },
+	{ id = "rare", label = "Huevo Raro", icon = "🥚", w = 14, egg = "Rare", tier = 3 },
+	{ id = "c3", label = "Bolsa de monedas", icon = "💰", w = 9, coins = 3000, cpsSec = 600, tier = 3 },
+	{ id = "epic", label = "Huevo Épico", icon = "🥚", w = 7, egg = "Epic", tier = 4 },
+	{ id = "leg", label = "Huevo Legendario", icon = "🥚", w = 3, egg = "Legendary", tier = 5 },
+	{ id = "jack", label = "¡PREMIO MAYOR!", icon = "💎", w = 1, coins = 20000, cpsSec = 3600, luck = 30, tier = 6 },
+}
+
 -- Oleadas: cada 5 minutos un resumen
 Economy.WAVE_SECONDS = 300
 

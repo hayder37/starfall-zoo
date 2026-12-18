@@ -603,6 +603,8 @@ local function clientPets(p: Profile): { any }
 end
 
 local ensureMissions: (Player, Profile) -> any -- (se define más abajo, en Misiones diarias)
+local weeklyInfo: (Profile) -> any
+local spinsOf: (Profile) -> number
 
 local function sendState(player: Player)
 	local p = profiles[player]
@@ -636,6 +638,8 @@ local function sendState(player: Player)
 		weapon = p.weapon,
 		tut = p.tut,
 		mis = ensureMissions(player, p),
+		week = weeklyInfo(p),
+		spins = spinsOf(p),
 	})
 end
 
@@ -962,10 +966,13 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 		(item :: any).sp = Rarities.rollSpecies(rng, r.id)
 	end
 	local info = Rarities.pet(r.id, (item :: any).sp)
-	if addSpecies(p, info.key) then
+	local isNew = addSpecies(p, info.key)
+	if isNew then
 		missionEvent(player, p, "discover", 1)
 	end
 	missionEvent(player, p, "hatch", 1)
+	-- tirada estilo caja: el cliente muestra la ruleta y para en esta mascota
+	notify(player, { kind = "hatchRoll", r = r.id, m = item.m, sp = info.key, name = info.creature, new = isNew })
 	item.egg = nil
 	item.hatchAt = nil
 	item.inc = nil
@@ -1247,7 +1254,83 @@ handlers.missionChest = function(player, p, _msg)
 		table.insert(p.pets, { id = newId(), r = mis.chestEgg, m = rollMutation(), egg = true })
 		gotEgg = true
 	end
-	notify(player, { kind = "misChest", coins = mis.chestCoins, luck = mis.chestLuck, egg = if gotEgg then mis.chestEgg else nil, mis = mis })
+	;(p :: any).spins = ((p :: any).spins or 0) + 1 -- el cofre regala una tirada de la ruleta
+	notify(player, { kind = "misChest", coins = mis.chestCoins, luck = mis.chestLuck, egg = if gotEgg then mis.chestEgg else nil, mis = mis, spin = true })
+end
+
+-- da un premio (monedas escaladas, huevo a la mochila, minutos de suerte)
+local function grantPrize(player: Player, p: Profile, prize: any): (number, string?)
+	local coins = 0
+	if prize.coins then
+		coins = math.floor(prize.coins + cpsOf(p) * (prize.cpsSec or 0))
+		addCoins(player, p, coins)
+	end
+	if prize.luck then
+		p.luckUntil = math.max(p.luckUntil, os.time()) + prize.luck * 60
+	end
+	local egg = nil
+	if prize.egg and #p.pets < Eco.MAX_ITEMS then
+		table.insert(p.pets, { id = newId(), r = prize.egg, m = rollMutation(), egg = true })
+		egg = prize.egg
+	end
+	return coins, egg
+end
+
+-- ===== Premio semanal: racha de 7 días, cada día mejor =====
+local function yesterday(): string
+	return os.date("!%Y-%m-%d", os.time() - 86400) :: string
+end
+function weeklyInfo(p: Profile): any
+	local w = (p :: any).week
+	if type(w) ~= "table" then
+		w = { streak = 0, last = "" }
+		;(p :: any).week = w
+	end
+	local claimed = w.last == today()
+	local day = if claimed then w.streak elseif w.last == yesterday() then (w.streak % #Eco.WEEKLY) + 1 else 1
+	return { day = math.max(1, day), claimed = claimed }
+end
+handlers.weekly = function(player, p, _msg)
+	local info = weeklyInfo(p)
+	if info.claimed then return end
+	local prize = Eco.WEEKLY[info.day]
+	if not prize then return end
+	local coins, egg = grantPrize(player, p, prize)
+	local w = (p :: any).week
+	w.streak = info.day
+	w.last = today()
+	notify(player, { kind = "weekly", day = info.day, coins = coins, egg = egg, luck = prize.luck, big = prize.big })
+end
+
+-- ===== Ruleta estelar: 1 tirada gratis al día =====
+function spinsOf(p: Profile): number
+	local q = p :: any
+	if q.spinDay ~= today() then
+		q.spinDay = today()
+		q.spins = (q.spins or 0) + 1
+	end
+	return q.spins or 0
+end
+handlers.spin = function(player, p, _msg)
+	if spinsOf(p) < 1 then return end
+	local q = p :: any
+	q.spins -= 1
+	local total = 0
+	for _, pr in Eco.SPIN_PRIZES do
+		total += pr.w
+	end
+	local pick = rng:NextNumber() * total
+	local index = #Eco.SPIN_PRIZES
+	for i, pr in Eco.SPIN_PRIZES do
+		pick -= pr.w
+		if pick <= 0 then
+			index = i
+			break
+		end
+	end
+	local prize = Eco.SPIN_PRIZES[index]
+	local coins, egg = grantPrize(player, p, prize)
+	notify(player, { kind = "spinResult", i = index, coins = coins, egg = egg, luck = prize.luck, spins = q.spins })
 end
 
 local HUB_CF = CFrame.lookAt(Vector3.new(0, 6, 72), Vector3.new(0, 6, 0))

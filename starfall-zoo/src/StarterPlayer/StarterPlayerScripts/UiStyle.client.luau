@@ -18,7 +18,9 @@ local RAIL_COLORS = {
 	["Mercado"] = Color3.fromRGB(235, 170, 30),
 }
 RAIL_COLORS["Misiones"] = Color3.fromRGB(40, 175, 150)
-local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Misiones", "Regalos", "Ir al centro", "Mercado" }
+RAIL_COLORS["Semanal"] = Color3.fromRGB(255, 100, 70)
+RAIL_COLORS["Ruleta"] = Color3.fromRGB(215, 60, 200)
+local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Misiones", "Regalos", "Semanal", "Ruleta", "Ir al centro", "Mercado" }
 
 local function uiScale(): number
 	local h = camera.ViewportSize.Y
@@ -47,6 +49,7 @@ local rails: { TextButton } = {}
 local ICONS = {
 	["Probabilidades"] = "🎲", ["Índice"] = "📖", ["Mascotas"] = "🐾", ["Mejoras"] = "⚡",
 	["Regalos"] = "🎁", ["Ir al centro"] = "🏠", ["Mercado"] = "🥚", ["Misiones"] = "📜",
+	["Semanal"] = "📅", ["Ruleta"] = "🎰",
 }
 local CAPTIONS = { ["Mercado"] = "Tienda", ["Ir al centro"] = "Mi corral", ["Probabilidades"] = "Suerte" }
 local TweenService0 = game:GetService("TweenService")
