@@ -401,6 +401,10 @@ local function makePanel(name: string, titleText: string): Panel
 end
 
 local function openPanel(name: string)
+	local ex = player.PlayerGui:FindFirstChild("ExtrasClose")
+	if ex then
+		(ex :: BindableEvent):Fire()
+	end
 	for n, p in panels do
 		p.frame.Visible = (n == name) and openName ~= name
 	end
@@ -698,17 +702,22 @@ local petsPanel = makePanel("pets", "Tus mascotas")
 widen(petsPanel, 800)
 do
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.fromOffset(178, 256)
+	grid.CellSize = UDim2.fromOffset(178, 304)
 	grid.CellPadding = UDim2.fromOffset(12, 12)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = petsPanel.body
 end
 local bestBtn = button(petsPanel.footer, "Colocar las mejores", GREEN)
-bestBtn.Size = UDim2.fromOffset(190, 44)
+bestBtn.Size = UDim2.fromOffset(170, 44)
 local sellStoredBtn = button(petsPanel.footer, "Vender guardadas", GOLD)
-sellStoredBtn.Size = UDim2.fromOffset(220, 44)
+sellStoredBtn.Size = UDim2.fromOffset(200, 44)
 local slotBtn = button(petsPanel.footer, "Agrandar corral", Color3.fromRGB(150, 120, 255))
 slotBtn.Size = UDim2.fromOffset(200, 44)
+local compBtn = button(petsPanel.footer, "🐾 Mejores compañeros", Color3.fromRGB(80, 190, 255))
+compBtn.Size = UDim2.fromOffset(150, 44)
+compBtn.TextSize = 13
+compBtn.TextWrapped = true
+compBtn.Activated:Connect(function() act({ a = "equipBest" }) end)
 bestBtn.Activated:Connect(function() act({ a = "autoPlace" }) end)
 local sellArmed = 0
 sellStoredBtn.Activated:Connect(function()
@@ -730,7 +739,7 @@ local function petSort(a: any, b: any): boolean
 		return a.placed
 	end
 	local ra, rb = Rarities.byId[a.r], Rarities.byId[b.r]
-	return Eco.petCps(ra.tier, a.m, a.sp) > Eco.petCps(rb.tier, b.m, b.sp)
+	return Eco.petCps(ra.tier, a.m, a.sp, a.lv) > Eco.petCps(rb.tier, b.m, b.sp, b.lv)
 end
 
 local armedSell: { [string]: number } = {}
@@ -758,7 +767,12 @@ local function itemCard(parent: Instance, order: number, pet: any, static: boole
 		mt.AnchorPoint = Vector2.new(0, 1)
 		mt.Position = UDim2.new(0, 6, 1, -6)
 	end
-	local title = if pet.egg then "Huevo " .. r.name else (pet.name or r.creature)
+	local title = if pet.egg then (if pet.ev then Eco.EVENT.name else "Huevo " .. r.name) else (pet.name or r.creature)
+	if not pet.egg and (pet.lv or 1) > 1 then
+		local st = pill(stage, Eco.stars(pet.lv), Color3.fromRGB(255, 190, 40), Color3.fromRGB(70, 40, 0))
+		st.AnchorPoint = Vector2.new(1, 1)
+		st.Position = UDim2.new(1, -6, 1, -6)
+	end
 	local name = outlined(label(card, title, 18, col:Lerp(Color3.new(1, 1, 1), 0.35), Enum.Font.FredokaOne))
 	name.Position = UDim2.fromOffset(10, 146)
 	name.Size = UDim2.new(1, -20, 0, 22)
@@ -768,7 +782,7 @@ local function itemCard(parent: Instance, order: number, pet: any, static: boole
 		info = label(card, "🥚 Nace en " .. mmss(Eco.INCUBATE[r.tier]), 13, MUTED, Enum.Font.GothamBold)
 	else
 		local i, n = speciesRank(r.id, pet.sp)
-		info = label(card, "★ " .. Eco.format(Eco.petCps(r.tier, pet.m, pet.sp)) .. "/s   " .. rankText(i, n), 14, GOLD, Enum.Font.FredokaOne)
+		info = label(card, "★ " .. Eco.format(Eco.petCps(r.tier, pet.m, pet.sp, pet.lv)) .. "/s   " .. rankText(i, n), 14, GOLD, Enum.Font.FredokaOne)
 	end
 	info.Position = UDim2.fromOffset(10, 170)
 	info.Size = UDim2.new(1, -20, 0, 18)
@@ -785,19 +799,33 @@ renderers.pets = function()
 	for _, pet in state.pets do
 		if not pet.placed and not pet.egg then
 			local r = Rarities.byId[pet.r]
-			storedValue += Eco.petCps(r.tier, pet.m, pet.sp) * Eco.SELL_FACTOR
+			if not pet.eq then
+				storedValue += Eco.petCps(r.tier, pet.m, pet.sp, pet.lv) * Eco.SELL_FACTOR
+			end
 		end
 	end
 	local inCorral = 0
 	for _, pet in state.pets do
 		if pet.slot then inCorral += 1 end
 	end
-	petsPanel.sub.Text = string.format("🏠 Corral %d/%d   🎒 Mochila %d/%d   ★ %s/s", inCorral, state.slots, state.bag or 0, state.bagCap or 8, Eco.format(state.cps))
+	local eqCount = 0
+	local sameCount: { [string]: number } = {}
+	local function fkey(pet: any): string
+		return string.format("%s|%s|%s|%d", pet.r, tostring(pet.sp), tostring(pet.m), pet.lv or 1)
+	end
+	for _, pet in state.pets do
+		if pet.eq then eqCount += 1 end
+		if not pet.egg and not pet.hatching then
+			sameCount[fkey(pet)] = (sameCount[fkey(pet)] or 0) + 1
+		end
+	end
+	petsPanel.sub.Text = string.format("🏠 Corral %d/%d   🎒 Mochila %d/%d   🐾 Compañeros %d/%d   ★ %s/s", inCorral, state.slots, state.bag or 0, state.bagCap or 8, eqCount, state.equipMax or 3, Eco.format(state.cps))
 	sellStoredBtn.Text = if storedValue > 0 then "Vender guardadas +" .. Eco.format(storedValue) else "Vender guardadas"
 	local nextDome = Eco.DOME[state.dome + 1]
 	slotBtn.Text = if nextDome then "Corral nv." .. (state.dome + 1) .. "  ★" .. Eco.format(nextDome.cost) else "Corral al máximo"
 	local list = table.clone(state.pets)
 	table.sort(list, function(a, b)
+		if (a.eq == true) ~= (b.eq == true) then return a.eq == true end
 		if a.placed ~= b.placed then return a.placed end
 		if a.egg ~= b.egg then return a.egg end
 		return petSort(a, b)
@@ -822,6 +850,8 @@ renderers.pets = function()
 			badgeText, badgeCol = "⏳ " .. mmss((pet.hatchAt or serverNow) - serverNow), Color3.fromRGB(200, 140, 40)
 		elseif pet.placed then
 			badgeText, badgeCol = "🏠 Corral", Color3.fromRGB(40, 150, 80)
+		elseif pet.eq then
+			badgeText, badgeCol = "🐾 Te sigue", Color3.fromRGB(40, 130, 200)
 		else
 			badgeText, badgeCol = "🎒 Mochila", Color3.fromRGB(70, 60, 120)
 		end
@@ -839,7 +869,7 @@ renderers.pets = function()
 			act({ a = if pet.placed then "store" else "place", id = pet.id })
 		end)
 		local r = Rarities.byId[pet.r]
-		local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m, pet.sp) * Eco.SELL_FACTOR
+		local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m, pet.sp, pet.lv) * Eco.SELL_FACTOR
 		local sell = button(card, "Vender\n★" .. Eco.format(value), GOLD)
 		sell.Position = UDim2.new(0.5, 4, 0, 198)
 		sell.Size = UDim2.new(0.5, -14, 0, 46)
@@ -852,6 +882,31 @@ renderers.pets = function()
 				sell.Text = "¿Seguro?"
 			end
 		end)
+		if not pet.egg then
+			-- compañero y fusión
+			local eq = button(card, if pet.eq then "Quitar" else "🐾 Seguir", if pet.eq then Color3.fromRGB(70, 62, 110) else Color3.fromRGB(80, 190, 255), if pet.eq then TEXT else nil)
+			eq.Position = UDim2.fromOffset(10, 250)
+			eq.Size = UDim2.new(0.5, -14, 0, 44)
+			eq.TextSize = 14
+			eq.Activated:Connect(function()
+				act({ a = "equip", id = pet.id })
+			end)
+			local have = sameCount[fkey(pet)] or 0
+			local maxed = (pet.lv or 1) >= Eco.STAR_MAX
+			local canFuse = have >= Eco.FUSE_NEED and not maxed
+			local fu = button(card, if maxed then "★★★ Máx" else string.format("✨ Fusionar %d/%d", math.min(have, Eco.FUSE_NEED), Eco.FUSE_NEED),
+				if canFuse then Color3.fromRGB(255, 120, 220) else Color3.fromRGB(55, 48, 90), if canFuse then nil else MUTED)
+			fu.Position = UDim2.new(0.5, 4, 0, 250)
+			fu.Size = UDim2.new(0.5, -14, 0, 44)
+			fu.TextSize = 13
+			fu.TextWrapped = true
+			fu.AutoButtonColor = canFuse
+			fu.Activated:Connect(function()
+				if canFuse then
+					act({ a = "fuse", id = pet.id })
+				end
+			end)
+		end
 	end
 end
 
@@ -994,11 +1049,11 @@ renderers.market = function()
 		marketPanel.sub.Text = "Vende lo que tienes guardado en la mochila"
 		local n = 0
 		for _, pet in state.pets do
-			if pet.placed or pet.hatching then continue end
+			if pet.placed or pet.hatching or pet.eq then continue end
 			n += 1
 			local r = Rarities.byId[pet.r]
 			local card = itemCard(body, -r.tier * 10 + (if pet.egg then 0 else 1), pet, n > 12)
-			local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m, pet.sp) * Eco.SELL_FACTOR
+			local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m, pet.sp, pet.lv) * Eco.SELL_FACTOR
 			local b = button(card, "Vender ★" .. Eco.format(value), GOLD)
 			b.Position = UDim2.fromOffset(10, 198)
 			b.Size = UDim2.new(1, -20, 0, 46)
@@ -2896,6 +2951,31 @@ hintEvent.Event:Connect(function(text: string)
 end)
 hintEvent.Parent = player:WaitForChild("PlayerGui")
 
+-- otros scripts (ExtrasClient) usan los mismos avisos y pueden cerrar los paneles de aquí
+do
+	local toastEvent = Instance.new("BindableEvent")
+	toastEvent.Name = "HudToast"
+	toastEvent.Event:Connect(function(text: string, color: Color3?, big: boolean?)
+		toast(text, color or GOLD, big)
+	end)
+	toastEvent.Parent = player.PlayerGui
+	local modalEvent = Instance.new("BindableEvent")
+	modalEvent.Name = "HudModal"
+	modalEvent.Event:Connect(function(titleText: string, lines: { string }, buttonText: string, color: Color3?)
+		modal(titleText, lines, buttonText, color or GOLD)
+	end)
+	modalEvent.Parent = player.PlayerGui
+	local closeEvent = Instance.new("BindableEvent")
+	closeEvent.Name = "HudCloseAll"
+	closeEvent.Event:Connect(function()
+		for _, p in panels do
+			p.frame.Visible = false
+		end
+		openName = nil
+	end)
+	closeEvent.Parent = player.PlayerGui
+end
+
 notifyRemote.OnClientEvent:Connect(function(n: any)
 	local kind = n.kind
 	if kind == "egg" then
@@ -2985,6 +3065,12 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		modal("Resumen de la oleada", lines, "Seguir jugando", Color3.fromRGB(150, 120, 255))
 	elseif kind == "giantReward" then
 		toast(string.format("%s ★%s por el meteorito gigante", if n.breaker then "¡Lo rompiste! Ganaste" else "Ayudaste y ganaste", Eco.format(n.coins)), GOLD, true)
+		if n.egg then
+			local r = Rarities.byId[n.egg]
+			task.delay(1.5, function()
+				toast(string.format("%s+ Huevo %s por ayudar (%d%% del daño)", if n.rank == 1 then "🏆 ¡El que más ayudó! " else "", r and r.name or n.egg, math.floor((n.share or 0) * 100 + 0.5)), r and r.color or GOLD, true)
+			end)
+		end
 	end
 end)
 

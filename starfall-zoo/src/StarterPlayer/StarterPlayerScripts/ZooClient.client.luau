@@ -58,6 +58,9 @@ local SPECIES: { [string]: { gait: string, speed: number, special: string, every
 	Singular_3 = { gait = "walk", speed = 3.5, special = "spikes", every = 9 },
 	Divine_2 = { gait = "walk", speed = 3.5, special = "soar", every = 9, trail = Color3.fromRGB(255, 245, 200) },
 	Primordial_2 = { gait = "walk", speed = 2.6, special = "stomp", every = 10 },
+	Xmas_1 = { gait = "walk", speed = 3.2, special = "spin", every = 8 },
+	Xmas_2 = { gait = "run", speed = 6, special = "wag", every = 9 },
+	Xmas_3 = { gait = "walk", speed = 3, special = "stomp", every = 11 },
 }
 local DURATION = {
 	superHop = 3.2, shell = 4.5, zoomies = 4.5, howl = 3.4, roar = 2.6, fly = 8, breach = 4.5, soar = 8, blackhole = 3.6, dragon = 9.5, phoenix = 9,

@@ -976,14 +976,15 @@ local function label(parent: BasePart, text: string, color: Color3, offsetY: num
 	return t
 end
 
-local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame, sp: string?): Model?
+local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame, sp: string?, lv: number?): Model?
 	local info = Rarities.pet(rarity.id, sp)
 	local template = (ReplicatedStorage.Assets.PetRigs:FindFirstChild(info.key) or ReplicatedStorage.Assets.PetRigs:FindFirstChild(rarity.id)) :: Model?
 	if not template then
 		return nil
 	end
 	local h = (template:GetAttribute("Height") :: number?) or 3
-	local f = PET_HEIGHT / h * (if rarity.tier >= 6 then 1.25 else 1)
+	local stars = lv or 1
+	local f = PET_HEIGHT / h * (if rarity.tier >= 6 then 1.25 else 1) * (1 + 0.18 * (stars - 1)) -- las fusionadas son más grandes
 	local rig = template:Clone()
 	local lift = if FLYERS[rarity.id] then 1.2 else 0
 	local root = at * CFrame.new(0, lift, 0)
@@ -1011,6 +1012,8 @@ local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame, 
 	rig:SetAttribute("Float", FLYERS[rarity.id] == true)
 	rig:SetAttribute("BaseCF", root)
 	rig:SetAttribute("Wander", true)
+	rig:SetAttribute("Mut", mutation)
+	rig:SetAttribute("Stars", stars)
 	if body then
 		-- brillo de rareza: luz suave desde la Legendaria, chispas desde la Celestial
 		if rarity.tier >= 5 then
@@ -1037,8 +1040,8 @@ local function buildPet(rarity: Rarities.Rarity, mutation: string?, at: CFrame, 
 			sp.Parent = sa
 		end
 		local mut = mutation and Economy.MUT_BY_ID[mutation]
-		label(body, string.format("%s%s\n%s/s", if mut then mut.name .. " " else "", info.creature, Economy.format(Economy.petCps(rarity.tier, mutation, info.key))),
-			if mut then mut.color else rarity.color, PET_HEIGHT * 0.75 + lift)
+		label(body, string.format("%s%s%s\n%s/s", if stars > 1 then Economy.stars(stars) .. " " else "", if mut then mut.name .. " " else "", info.creature, Economy.format(Economy.petCps(rarity.tier, mutation, info.key, stars))),
+			if mut then mut.color else rarity.color, PET_HEIGHT * 0.75 * (1 + 0.18 * (stars - 1)) + lift)
 		if mut then
 			local att = Instance.new("Attachment")
 			att.Parent = body
@@ -1124,7 +1127,7 @@ function Zoo.render(player: Player, items: { any }, slots: number, cps: number, 
 			byInc[it.inc] = it
 		elseif it.slot and not it.hatching then
 			placed += 1
-			want[it.id] = string.format("%s|%s|%s", tostring(it.r), tostring(it.m), tostring((it :: any).sp))
+			want[it.id] = string.format("%s|%s|%s|%s", tostring(it.r), tostring(it.m), tostring((it :: any).sp), tostring((it :: any).lv or 1))
 		end
 	end
 	-- mascotas
@@ -1142,7 +1145,7 @@ function Zoo.render(player: Player, items: { any }, slots: number, cps: number, 
 	for _, it in items do
 		if it.slot and not it.inc and not it.hatching and not have[it.id] then
 			local r = Rarities.byId[it.r]
-			local rig = r and buildPet(r, it.m, petStart(l, it.id), (it :: any).sp)
+			local rig = r and buildPet(r, it.m, petStart(l, it.id), (it :: any).sp, (it :: any).lv)
 			if rig then
 				rig.Name = it.id
 				rig:SetAttribute("Sig", want[it.id])

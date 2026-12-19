@@ -590,6 +590,17 @@ local function hatchSpec(n: any): Spec?
 	local r = Rarities.byId[n.r]
 	if not r then return nil end
 	local list = Rarities.speciesList(r.id)
+	-- huevo de evento: la tira muestra los animales del evento
+	local evWin = type(n.sp) == "string" and string.sub(n.sp, 1, 5) == "Xmas_"
+	if evWin then
+		list = {}
+		for _, s in Eco.EVENT.species do
+			local e = Rarities.species(s.key) :: any
+			if e then
+				table.insert(list, { key = e.key, creature = e.creature, species = e.species, desc = e.desc, chance = s.chance, mult = e.mult })
+			end
+		end
+	end
 	local rankOf: { [string]: number } = {}
 	for i, e in list do
 		rankOf[e.key] = i
@@ -618,6 +629,11 @@ local function hatchSpec(n: any): Spec?
 	end
 	-- la ganadora
 	local win = Rarities.pet(r.id, n.sp) :: any
+	if evWin then
+		for _, e in list do
+			if e.key == win.key then win = e end
+		end
+	end
 	local mut = n.m and Eco.MUT_BY_ID[n.m]
 	local rank = rankOf[win.key] or 1
 	tiles[WIN] = { key = win.key, label = win.creature, color = if mut then mut.color else rankColor(rank), mut = if mut then mut.name else nil }

@@ -76,6 +76,13 @@ for id, info in MORE do
 	table.insert(Rarities.extra[id], info)
 end
 
+-- Especies de evento (solo salen del huevo de evento; no están en los huevos normales)
+Rarities.eventSpecies = {
+	{ key = "Xmas_1", r = "Rare", creature = "Pinguinieve", species = "Pingüino de nieve lunar", desc = "Se desliza por los cráteres helados con su bufanda roja.", mult = 2.5, event = true },
+	{ key = "Xmas_2", r = "Epic", creature = "Renostrella", species = "Reno estelar", desc = "Su nariz brilla como una estrella y guía a los cometas perdidos.", mult = 2.5, event = true },
+	{ key = "Xmas_3", r = "Legendary", creature = "Osonevado", species = "Oso de nieve lunar", desc = "Nunca se quita su gorrito rojo, ni siquiera para dormir en la nieve de la Luna.", mult = 3, event = true },
+} :: { any }
+
 -- Dentro de cada huevo: la especie de la izquierda es la más común y la de la derecha la más rara
 -- y valiosa (produce más monedas). chance = probabilidad dentro de su huevo; mult = producción.
 local SPLIT = {
@@ -118,6 +125,9 @@ function Rarities.species(key: string?): PetInfo?
 				t[e.key] = e
 			end
 		end
+		for _, e in Rarities.eventSpecies do
+			t[e.key] = e
+		end
 		byKey = t
 	end
 	return (byKey :: any)[key]
@@ -131,6 +141,9 @@ end
 function Rarities.pet(rarityId: string, key: string?): PetInfo
 	local list = Rarities.speciesList(rarityId)
 	for _, e in list do
+		if e.key == key then return e end
+	end
+	for _, e in Rarities.eventSpecies do
 		if e.key == key then return e end
 	end
 	return list[1] or { key = rarityId, creature = rarityId, species = "", desc = "" }

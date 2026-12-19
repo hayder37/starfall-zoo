@@ -2421,6 +2421,10 @@ local SPECIES_STYLE: { [string]: { any } } = {
 	-- base de Divina y Primordial (antes no tenían coreografía propia)
 	Divine = { "twirl", 7.0, Color3.fromRGB(255, 230, 150) },
 	Primordial = { "sleepy", 7.5, Color3.fromRGB(230, 170, 255) },
+	-- evento de Navidad
+	Xmas_1 = { "zigzag", 5.0, Color3.fromRGB(150, 220, 255) },
+	Xmas_2 = { "prance", 5.5, Color3.fromRGB(255, 110, 110) },
+	Xmas_3 = { "sleepy", 6.0, Color3.fromRGB(170, 255, 220) },
 }
 for key, s in SPECIES_STYLE do
 	defs[key] = makeGeneric(s[1], s[2], s[3])

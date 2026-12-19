@@ -1088,13 +1088,23 @@ local function breakMeteor(meteor: Model, rarity: Rarities.Rarity, size: number)
 		end
 	end
 	if meteor:GetAttribute("Giant") then
-		for p in damageBy[meteor] or {} do
+		-- premio según lo que ayudó cada uno (el que más daño hizo gana un huevo Legendario)
+		local total = 0
+		local list = {}
+		for p, dmg in damageBy[meteor] or {} do
 			if p.Parent then
-				Economy.giantReward(p, p == owner)
+				total += dmg
+				table.insert(list, { p = p, d = dmg })
 			end
 		end
+		table.sort(list, function(a, b) return a.d > b.d end)
+		for i, e in list do
+			task.spawn(Economy.giantReward, e.p, e.p == owner, if total > 0 then e.d / total else 0, i)
+		end
 		workspace:SetAttribute("GiantActive", false)
-		announce:FireAllClients(string.format("¡%s rompió el meteorito gigante!", if owner then owner.DisplayName else "Alguien"), rarity.id)
+		workspace:SetAttribute("GiantTop", nil)
+		local mvp = list[1]
+		announce:FireAllClients(if mvp then string.format("¡Rompieron el meteorito gigante! 🏆 %s ayudó más que nadie y gana un huevo Legendario", mvp.p.DisplayName) else "¡Rompieron el meteorito gigante!", rarity.id)
 	end
 	damageBy[meteor] = nil
 
@@ -1206,6 +1216,21 @@ shootRemote.OnServerEvent:Connect(function(player: Player, target: unknown)
 	local d = damageBy[meteor] or {}
 	damageBy[meteor] = d
 	d[player] = (d[player] or 0) + dmg
+	if meteor:GetAttribute("Giant") then
+		-- podio en vivo: "Nombre:daño;Nombre:daño" (los 3 que más ayudan)
+		local top = {}
+		local total = 0
+		for pl, v in d do
+			total += v
+			table.insert(top, { n = pl.DisplayName, v = v })
+		end
+		table.sort(top, function(a, b) return a.v > b.v end)
+		local parts = {}
+		for i = 1, math.min(3, #top) do
+			table.insert(parts, string.format("%s:%d", (top[i].n:gsub("[:;]", "")), math.floor(top[i].v / math.max(total, 1) * 100 + 0.5)))
+		end
+		workspace:SetAttribute("GiantTop", table.concat(parts, ";"))
+	end
 
 	if hp <= 0 then
 		overload(meteor, rarity, size)
@@ -1301,7 +1326,12 @@ local function spawnMeteor(forced: Rarities.Rarity?, at: Vector3?, giant: boolea
 	end
 	if giant then
 		model:SetAttribute("Giant", true)
+		-- más vida cuantos más jugadores (y más fuertes) haya: todos tienen que ayudar
 		local hp = (model:GetAttribute("HP") :: number) * 6
+		for _, pl in Players:GetPlayers() do
+			hp += ((pl:GetAttribute("Damage") :: number?) or 1) * 30
+		end
+		hp = math.floor(hp)
 		model:SetAttribute("HP", hp)
 		model:SetAttribute("MaxHP", hp)
 	end

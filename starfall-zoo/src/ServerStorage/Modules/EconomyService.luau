@@ -57,6 +57,14 @@ type Session = {
 local profiles: { [Player]: Profile } = {}
 local sessions: { [Player]: Session } = {}
 
+-- Pases de Robux comprados (no se guardan: se revisan al entrar)
+local MarketplaceService = game:GetService("MarketplaceService")
+local passOf: { [any]: { [string]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+local function pass(p: any, id: string): boolean
+	local o = passOf[p]
+	return o ~= nil and o[id] == true
+end
+
 -- ===== Guardado (DataStore con candado de sesión) =====
 local STORE_NAME = "StarfallZoo_v1"
 local store: DataStore? = nil
@@ -93,6 +101,7 @@ local function defaultProfile(): Profile
 		up = { power = 0, damage = 0, reload = 0, luck = 0, speed = 0, bag = 0 }, slots = 0, dome = 1,
 		weapons = { scrap = true }, weapon = "scrap", tut = 1,
 		last = 0, day = today(), play = 0, gifts = {}, milestones = {}, luckUntil = 0, spx = {}, tutv = 2,
+		reb = 0, codes = {}, ach = {}, st = {}, likes = 0, liked = {},
 	}
 end
 
@@ -255,14 +264,36 @@ end
 local function bagCount(p: Profile): number
 	local n = 0
 	for _, pet in p.pets do
-		if not pet.slot and not pet.inc then
+		if not pet.slot and not pet.inc and not (pet :: any).eq then
 			n += 1
 		end
 	end
 	return n
 end
 local function bagCap(p: Profile): number
-	return Eco.bagSize(p.up.bag or 0)
+	return Eco.bagSize(p.up.bag or 0) + (if pass(p, "bag") then 30 else 0)
+end
+
+-- compañeros equipados: suman daño y suerte
+local function companionStats(p: Profile): (number, number)
+	local dmg, luck = 0, 0
+	for _, pet in p.pets do
+		if (pet :: any).eq and not pet.egg then
+			local r = Rarities.byId[pet.r]
+			if r then
+				local d, l = Eco.companionBonus(r.tier, pet.m, (pet :: any).lv)
+				dmg += d
+				luck += l
+			end
+		end
+	end
+	return dmg, luck
+end
+local function coinMult(p: Profile): number
+	return Eco.rebirthMult((p :: any).reb or 0) * (if pass(p, "money") then 2 else 1)
+end
+local function equipMax(p: Profile): number
+	return Eco.equipSlots((p :: any).reb or 0, pass(p, "equip"))
 end
 
 local function weaponOf(p: Profile)
@@ -285,8 +316,10 @@ local function boostActive(p: Profile, k: string): boolean
 end
 
 local function luckOf(p: Profile): number
+	local _, compLuck = companionStats(p)
 	return Eco.luck(p.up.luck or 0) * (if p.luckUntil > os.time() then Eco.LUCK_MULT else 1)
 		* (if boostActive(p, "luck") then Eco.POTIONS.luck.mult else 1)
+		* Eco.rebirthLuck((p :: any).reb or 0) * (1 + compLuck) * (if pass(p, "luck") then 2 else 1)
 end
 
 local function cpsOf(p: Profile): number
@@ -295,7 +328,7 @@ local function cpsOf(p: Profile): number
 		if producing(pet) then
 			local r = rarityOf(pet)
 			if r then
-				total += Eco.petCps(r.tier, pet.m, (pet :: any).sp)
+				total += Eco.petCps(r.tier, pet.m, (pet :: any).sp, (pet :: any).lv)
 			end
 		end
 	end
@@ -317,7 +350,7 @@ local function petValue(pet: Pet): number
 	if not r then
 		return 0
 	end
-	local v = Eco.petCps(r.tier, pet.m, (pet :: any).sp) * Eco.SELL_FACTOR
+	local v = Eco.petCps(r.tier, pet.m, (pet :: any).sp, (pet :: any).lv) * Eco.SELL_FACTOR
 	return math.floor(if pet.egg then Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL else v)
 end
 
@@ -404,7 +437,9 @@ local function makeTool(pet: Pet): Tool
 	local mut = pet.m and Eco.MUT_BY_ID[pet.m]
 	local tool = Instance.new("Tool")
 	tool.CanBeDropped = false
-	tool.Name = if pet.egg then "Huevo " .. r.name else (if mut then mut.name .. " " else "") .. Rarities.pet(r.id, (pet :: any).sp).creature
+	local lv = (pet :: any).lv or 1
+	tool.Name = if pet.egg then (if (pet :: any).ev then Eco.EVENT.name else "Huevo " .. r.name)
+		else (if lv > 1 then Eco.stars(lv) .. " " else "") .. (if mut then mut.name .. " " else "") .. Rarities.pet(r.id, (pet :: any).sp).creature
 	tool:SetAttribute("Species", if pet.egg then nil else ((pet :: any).sp or r.id))
 	tool.ToolTip = if pet.egg then "Ponlo en un espacio de tu cúpula para que nazca" else "Ponlo en un espacio de tu cúpula para que produzca"
 	tool:SetAttribute("ItemId", pet.id)
@@ -508,9 +543,9 @@ local function syncTools(player: Player)
 	-- Una herramienta por grupo (mismo tipo, rareza, especie y mutación visible): "Huevo Raro x3"
 	local function groupKey(pet: Pet): string
 		if pet.egg then
-			return "egg:" .. pet.r
+			return "egg:" .. pet.r .. (if (pet :: any).ev then ":ev" else "")
 		end
-		return "pet:" .. pet.r .. ":" .. tostring((pet :: any).sp or "") .. ":" .. tostring(pet.m or "")
+		return "pet:" .. pet.r .. ":" .. tostring((pet :: any).sp or "") .. ":" .. tostring(pet.m or "") .. ":" .. tostring((pet :: any).lv or 1)
 	end
 	local have: { [string]: Tool } = {}
 	for _, container in { backpack, player.Character } do
@@ -527,7 +562,7 @@ local function syncTools(player: Player)
 	end
 	local groups: { [string]: { Pet } } = {}
 	for _, pet in p.pets do
-		if not pet.slot and not pet.inc and not pet.hatching then
+		if not pet.slot and not pet.inc and not pet.hatching and not (pet :: any).eq then
 			local key = groupKey(pet)
 			groups[key] = groups[key] or {}
 			table.insert(groups[key], pet)
@@ -593,7 +628,17 @@ end
 local function applyAttributes(player: Player, p: Profile)
 	local w = weaponOf(p)
 	player:SetAttribute("Range", Eco.range(p.up.power, w.range))
-	player:SetAttribute("Damage", w.damage * Eco.damage(p.up.damage))
+	local compDmg = companionStats(p)
+	player:SetAttribute("Damage", w.damage * Eco.damage(p.up.damage) * (1 + compDmg))
+	player:SetAttribute("Rebirths", (p :: any).reb or 0)
+	player:SetAttribute("Likes", (p :: any).likes or 0)
+	local comp = {}
+	for _, pet in p.pets do
+		if (pet :: any).eq and not pet.egg then
+			table.insert(comp, string.format("%s|%s|%d", tostring((pet :: any).sp or pet.r), tostring(pet.m or ""), (pet :: any).lv or 1))
+		end
+	end
+	player:SetAttribute("Companions", table.concat(comp, ";"))
 	player:SetAttribute("Cooldown", Eco.cooldown(p.up.reload, w.cooldown))
 	player:SetAttribute("Weapon", w.id)
 	player:SetAttribute("LuckUntil", p.luckUntil)
@@ -618,9 +663,24 @@ local function clientPets(p: Profile): { any }
 			sp = if pet.egg then nil else ((pet :: any).sp or pet.r), name = if pet.egg then nil else Rarities.pet(pet.r, (pet :: any).sp).creature,
 			hatching = pet.hatching == true,
 			ready = (pet :: any).ready == true and not (pet :: any).opening,
+			lv = (pet :: any).lv or 1, eq = (pet :: any).eq == true, ev = (pet :: any).ev,
 		})
 	end
 	return list
+end
+
+-- números para los logros
+local function statsOf(p: Profile): { [string]: number }
+	local q = p :: any
+	local st = if type(q.st) == "table" then q.st else {}
+	local sp = 0
+	for _, c in (if type(q.spx) == "table" then q.spx else {}) do
+		if c > 0 then sp += 1 end
+	end
+	return {
+		captures = p.captures, species = sp, hatched = st.hatched or 0, fused = st.fused or 0,
+		rebirths = q.reb or 0, likes = q.likes or 0, trades = st.trades or 0, bosses = st.bosses or 0, total = p.total,
+	}
 end
 
 local ensureMissions: (Player, Profile) -> any -- (se define más abajo, en Misiones diarias)
@@ -645,7 +705,15 @@ local function sendState(player: Player)
 		index = p.index,
 		luckUntil = p.luckUntil,
 		waveEnds = s.waveStart + Eco.WAVE_SECONDS,
-		cps = cpsOf(p),
+		cps = cpsOf(p) * coinMult(p),
+		reb = (p :: any).reb or 0,
+		rebCost = Eco.rebirthCost((p :: any).reb or 0),
+		equipMax = equipMax(p),
+		codes = (p :: any).codes or {},
+		ach = (p :: any).ach or {},
+		stats = statsOf(p),
+		likes = (p :: any).likes or 0,
+		passes = passOf[p] or {},
 		species = speciesOf(p),
 		captures = p.captures,
 		noSave = not storeWorks,
@@ -741,6 +809,15 @@ local function notify(player: Player, payload: { [string]: any })
 	notifyRemote:FireClient(player, payload)
 end
 
+-- contadores para los logros
+local function stat(p: Profile, k: string, n: number)
+	local q = p :: any
+	if type(q.st) ~= "table" then
+		q.st = {}
+	end
+	q.st[k] = (q.st[k] or 0) + n
+end
+
 -- ===== Misiones diarias =====
 -- 4 misiones cada día (iguales para el mismo jugador ese día) y un cofre al completarlas todas.
 local MISSION_POOL = {
@@ -828,6 +905,9 @@ local function addCoins(player: Player, p: Profile, amount: number)
 	if amount > 0 and boostActive(p, "money") then
 		amount *= Eco.POTIONS.money.mult -- poción de dinero
 	end
+	if amount > 0 then
+		amount = math.floor(amount * coinMult(p)) -- renacer y pase de monedas
+	end
 	missionEvent(player, p, "coins", amount)
 	p.coins += amount
 	p.total += amount
@@ -854,7 +934,7 @@ end
 local function autoPlace(p: Profile)
 	local stored = {}
 	for _, pet in p.pets do
-		if not pet.slot and not pet.inc and not pet.egg then
+		if not pet.slot and not pet.inc and not pet.egg and not (pet :: any).eq then
 			table.insert(stored, pet)
 		end
 	end
@@ -958,19 +1038,45 @@ function Service.maxMeteors(player: Player): number
 	local p = profiles[player]
 	return if p then Eco.maxMeteors(p.dome) else 3
 end
+-- Propina de un visitante (segundos de producción)
+function Service.tip(player: Player): number
+	local p = profiles[player]
+	if not p then return 0 end
+	local amount = math.floor(25 + cpsOf(p) * Eco.VISITOR_TIP)
+	addCoins(player, p, amount)
+	notify(player, { kind = "tip", coins = math.floor(amount * coinMult(p)) })
+	syncAll(player)
+	return amount
+end
+-- datos para las tablas de líderes
+function Service.boardStats(player: Player): { [string]: number }?
+	local p = profiles[player]
+	if not p then return nil end
+	local s = statsOf(p)
+	return { total = math.floor(p.total), species = s.species, rebirths = s.rebirths, likes = s.likes }
+end
+
 function Service.isWild(pos: Vector3, margin: number?): boolean
 	return Zoo.isWild(pos, margin)
 end
 
-function Service.giantReward(player: Player, breaker: boolean)
+function Service.giantReward(player: Player, breaker: boolean, share: number?, rank: number?)
 	local p = profiles[player]
 	if not p then
 		return
 	end
-	local amount = math.floor((500 + cpsOf(p) * Eco.GIANT_REWARD_SECONDS) * (if breaker then 2 else 1))
+	local sh = math.clamp(share or 0, 0, 1)
+	local amount = math.floor((500 + cpsOf(p) * Eco.GIANT_REWARD_SECONDS) * (if breaker then 2 else 1) * (1 + sh * 2))
 	missionEvent(player, p, "giant", 1)
+	stat(p, "bosses", 1)
 	addCoins(player, p, amount)
-	notify(player, { kind = "giantReward", coins = amount, breaker = breaker })
+	-- huevo según lo que ayudaste: el que más daño hizo gana un Legendario
+	local egg = if rank == 1 then "Legendary" elseif sh >= 0.15 then "Epic" elseif sh >= 0.03 then "Rare" else nil
+	if egg and #p.pets < Eco.MAX_ITEMS then
+		table.insert(p.pets, { id = newId(), r = egg, m = rollMutation(), egg = true })
+	end
+	notify(player, { kind = "giantReward", coins = amount, breaker = breaker, egg = egg, rank = rank, share = sh })
+	syncAll(player)
 end
 
 local function addSpecies(p: Profile, key: string)
@@ -996,6 +1102,7 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 		missionEvent(player, p, "discover", 1)
 	end
 	missionEvent(player, p, "hatch", 1)
+	stat(p, "hatched", 1)
 	;(item :: any).ready = nil
 	;(item :: any).opening = nil
 	item.egg = nil
@@ -1098,6 +1205,7 @@ handlers.place = function(player, p, msg)
 		return
 	end
 	putIn(pet, s)
+	;(pet :: any).eq = nil
 	if pet.egg then
 		notify(player, { kind = "incubating", r = pet.r, seconds = (pet.hatchAt :: number) - os.time() })
 		tutorialStep(player, p, 2)
@@ -1186,7 +1294,7 @@ handlers.sellStored = function(player, p, _msg)
 	local total, count = 0, 0
 	for i = #p.pets, 1, -1 do
 		local pet = p.pets[i]
-		if not pet.slot and not pet.inc and not pet.egg then
+		if not pet.slot and not pet.inc and not pet.egg and not (pet :: any).eq then
 			total += petValue(pet)
 			count += 1
 			table.remove(p.pets, i)
@@ -1454,6 +1562,374 @@ handlers.spin = function(player, p, _msg)
 	notify(player, { kind = "spinResult", i = index, coins = coins, egg = egg, potion = prize.potion, spins = q.spins })
 end
 
+-- ===== Fusión: 3 iguales (especie, mutación y estrellas) se vuelven 1 con una estrella más =====
+local function fuseKey(pet: Pet): string
+	local x = pet :: any
+	return string.format("%s|%s|%s|%d", pet.r, tostring(x.sp or pet.r), tostring(pet.m), x.lv or 1)
+end
+local function fusable(pet: Pet): boolean
+	local x = pet :: any
+	return not pet.egg and not pet.hatching and not x.opening
+end
+handlers.fuse = function(player, p, msg)
+	if type(msg.id) ~= "string" then return end
+	local base = findPet(p, msg.id)
+	if not base or not fusable(base) then return end
+	local lv = (base :: any).lv or 1
+	if lv >= Eco.STAR_MAX then
+		notify(player, { kind = "error", text = "Esta mascota ya tiene todas sus estrellas." })
+		return
+	end
+	local key = fuseKey(base)
+	local picks: { Pet } = { base }
+	-- primero las de la mochila; después las del corral
+	for pass2 = 1, 2 do
+		for _, pet in p.pets do
+			if #picks >= Eco.FUSE_NEED then break end
+			local inCorral = pet.slot ~= nil
+			if pet ~= base and fusable(pet) and (inCorral == (pass2 == 2)) and not table.find(picks, pet) and fuseKey(pet) == key then
+				table.insert(picks, pet)
+			end
+		end
+	end
+	if #picks < Eco.FUSE_NEED then
+		notify(player, { kind = "error", text = string.format("Necesitas %d iguales: misma especie, mutación y estrellas.", Eco.FUSE_NEED) })
+		return
+	end
+	local slot: number? = nil
+	for _, pet in picks do
+		slot = slot or pet.slot
+	end
+	for i = #p.pets, 1, -1 do
+		local pet = p.pets[i]
+		if pet ~= base and table.find(picks, pet) then
+			table.remove(p.pets, i)
+		end
+	end
+	local k = base :: any
+	k.lv = lv + 1
+	if not base.slot and slot then
+		base.slot = slot -- la nueva se queda en el corral donde estaba una de ellas
+		k.eq = nil
+	end
+	stat(p, "fused", 1)
+	local r = rarityOf(base)
+	local info = Rarities.pet(r.id, k.sp)
+	notify(player, { kind = "fused", name = info.creature, sp = info.key, r = r.id, m = base.m, lv = k.lv })
+	if k.lv >= 3 then
+		announceRemote:FireAllClients(string.format("✨ %s fusionó un %s %s", player.DisplayName, info.creature, Eco.stars(k.lv)), r.id)
+	end
+end
+
+-- ===== Compañeros: te siguen y te dan daño y suerte =====
+handlers.equip = function(player, p, msg)
+	if type(msg.id) ~= "string" then return end
+	local pet = findPet(p, msg.id)
+	if not pet or pet.egg or pet.hatching or (pet :: any).opening then return end
+	local x = pet :: any
+	if x.eq then
+		x.eq = nil
+		if bagCount(p) > bagCap(p) then
+			x.eq = true
+			notify(player, { kind = "error", text = "Tu mochila está llena: no hay dónde guardarla." })
+		end
+		return
+	end
+	local n = 0
+	for _, it in p.pets do
+		if (it :: any).eq then n += 1 end
+	end
+	if n >= equipMax(p) then
+		notify(player, { kind = "error", text = string.format("Ya tienes %d compañeros. Quita uno primero.", equipMax(p)) })
+		return
+	end
+	if pet.slot then
+		takeOut(pet)
+	end
+	x.eq = true
+	notify(player, { kind = "equipped", name = Rarities.pet(pet.r, x.sp).creature })
+end
+-- equipa los mejores compañeros automáticamente (de la mochila)
+handlers.equipBest = function(player, p, _msg)
+	for _, it in p.pets do
+		(it :: any).eq = nil
+	end
+	local list = {}
+	for _, it in p.pets do
+		if not it.egg and not it.hatching and not it.slot and not it.inc then
+			table.insert(list, it)
+		end
+	end
+	table.sort(list, function(a, b)
+		local ra, rb = rarityOf(a), rarityOf(b)
+		local da = Eco.companionBonus(ra.tier, a.m, (a :: any).lv)
+		local db = Eco.companionBonus(rb.tier, b.m, (b :: any).lv)
+		return da > db
+	end)
+	for i = 1, math.min(equipMax(p), #list) do
+		(list[i] :: any).eq = true
+	end
+end
+
+-- ===== Renacer =====
+handlers.rebirth = function(player, p, _msg)
+	local q = p :: any
+	local n = q.reb or 0
+	local cost = Eco.rebirthCost(n)
+	if p.coins < cost then
+		notify(player, { kind = "error", text = "Necesitas ★" .. Eco.format(cost) .. " para renacer." })
+		return
+	end
+	q.reb = n + 1
+	p.coins = 0
+	for _, u in Eco.UPGRADES do
+		if u.id ~= "bag" then
+			p.up[u.id] = 0
+		end
+	end
+	local stats = player:FindFirstChild("leaderstats")
+	if stats and stats:FindFirstChild("Renacer") then
+		(stats :: any).Renacer.Value = q.reb
+	end
+	announceRemote:FireAllClients(string.format("🌟 %s renació por %dª vez", player.DisplayName, q.reb), "Legendary")
+	notify(player, { kind = "rebirth", n = q.reb, mult = Eco.rebirthMult(q.reb), luck = Eco.rebirthLuck(q.reb) })
+end
+
+-- ===== Códigos =====
+handlers.code = function(player, p, msg)
+	local raw = if type(msg.code) == "string" then msg.code:sub(1, 30) else ""
+	local code = string.upper((raw:gsub("%s+", "")))
+	local c = Eco.CODES[code]
+	if not c then
+		notify(player, { kind = "code", ok = false, text = "Ese código no existe." })
+		return
+	end
+	local q = p :: any
+	if type(q.codes) ~= "table" then q.codes = {} end
+	if q.codes[code] then
+		notify(player, { kind = "code", ok = false, text = "Ya usaste ese código." })
+		return
+	end
+	q.codes[code] = true
+	grantPrize(player, p, c)
+	if c.spins then
+		spinsOf(p)
+		q.spins = (q.spins or 0) + c.spins
+	end
+	notify(player, { kind = "code", ok = true, text = "¡Canjeado! " .. c.text })
+end
+
+-- ===== Logros =====
+handlers.ach = function(player, p, msg)
+	local a = nil
+	for _, it in Eco.ACHIEVEMENTS do
+		if it.id == msg.id then a = it end
+	end
+	if not a then return end
+	local q = p :: any
+	if type(q.ach) ~= "table" then q.ach = {} end
+	if q.ach[a.id] or (statsOf(p)[a.stat] or 0) < a.goal then return end
+	q.ach[a.id] = true
+	local coins, egg = grantPrize(player, p, a)
+	notify(player, { kind = "ach", name = a.name, icon = a.icon, coins = coins, egg = egg, potion = a.potion })
+end
+
+-- ===== Me gusta (uno por corral al día) =====
+handlers.like = function(player, p, msg)
+	local uid = tonumber(msg.uid)
+	local target = uid and Players:GetPlayerByUserId(uid)
+	local tp = target and profiles[target]
+	if not target or target == player or not tp then return end
+	local q = p :: any
+	if type(q.liked) ~= "table" then q.liked = {} end
+	if q.liked[tostring(uid)] == today() then
+		notify(player, { kind = "error", text = "Ya le diste me gusta hoy. ¡Vuelve mañana!" })
+		return
+	end
+	q.liked[tostring(uid)] = today()
+	local tq = tp :: any
+	tq.likes = (tq.likes or 0) + 1
+	target:SetAttribute("Likes", tq.likes)
+	notify(target, { kind = "liked", name = player.DisplayName, likes = tq.likes })
+	notify(player, { kind = "likeSent", name = target.DisplayName })
+	sendState(target)
+end
+
+-- ===== Huevo de evento =====
+handlers.buyEvent = function(player, p, _msg)
+	local ev = Eco.EVENT
+	if not Eco.eventActive(os.time()) then
+		notify(player, { kind = "error", text = "El evento ya terminó." })
+		return
+	end
+	if p.coins < ev.price then
+		notify(player, { kind = "error", text = "Te faltan monedas para el " .. ev.name .. "." })
+		return
+	end
+	if #p.pets >= Eco.MAX_ITEMS or bagCount(p) >= bagCap(p) then
+		notify(player, { kind = "error", text = "Tu mochila está llena." })
+		return
+	end
+	local pick = rng:NextNumber()
+	local chosen = ev.species[1]
+	for _, s in ev.species do
+		pick -= s.chance
+		if pick <= 0 then
+			chosen = s
+			break
+		end
+	end
+	p.coins -= ev.price
+	table.insert(p.pets, { id = newId(), r = chosen.r, m = rollMutation(), egg = true, sp = chosen.key, ev = ev.id } :: any)
+	notify(player, { kind = "eventEgg" })
+end
+
+-- ===== Intercambios (todo lo valida el servidor) =====
+type Trade = { a: Player, b: Player, offer: { [Player]: { string } }, ready: { [Player]: boolean } }
+local tradeOf: { [Player]: Trade } = {}
+local tradeReq: { [Player]: { [Player]: number } } = {}
+local TRADE_MAX = 6
+local function tradeable(pet: Pet?): boolean
+	if not pet then return false end
+	local x = pet :: any
+	return not pet.slot and not pet.inc and not pet.hatching and not x.opening and not x.eq and not x.ready
+end
+local function pushTrade(t: Trade)
+	local function list(pl: Player)
+		local out = {}
+		local pp = profiles[pl]
+		for _, id in t.offer[pl] or {} do
+			local pet = pp and findPet(pp, id)
+			if pet then
+				local x = pet :: any
+				table.insert(out, {
+					id = pet.id, r = pet.r, egg = pet.egg == true, m = if pet.egg then nil else pet.m,
+					sp = if pet.egg then nil else (x.sp or pet.r), lv = x.lv or 1, ev = x.ev,
+					name = if pet.egg then nil else Rarities.pet(pet.r, x.sp).creature,
+				})
+			end
+		end
+		return out
+	end
+	for _, me in { t.a, t.b } do
+		local other = if me == t.a then t.b else t.a
+		notify(me, { kind = "trade", open = true, other = other.DisplayName, otherId = other.UserId, mine = list(me), theirs = list(other), readyMe = t.ready[me] == true, readyThem = t.ready[other] == true })
+	end
+end
+local function endTrade(t: Trade, text: string?)
+	for _, pl in { t.a, t.b } do
+		if tradeOf[pl] == t then
+			tradeOf[pl] = nil
+		end
+		if pl.Parent then
+			notify(pl, { kind = "trade", open = false, text = text })
+		end
+	end
+end
+handlers.tradeReq = function(player, _p, msg)
+	local target = Players:GetPlayerByUserId(tonumber(msg.uid) or 0)
+	if not target or target == player or not profiles[target] then return end
+	if tradeOf[player] or tradeOf[target] then
+		notify(player, { kind = "error", text = "Esa persona ya está en un intercambio." })
+		return
+	end
+	tradeReq[target] = tradeReq[target] or {}
+	tradeReq[target][player] = os.clock()
+	notify(target, { kind = "tradeReq", from = player.UserId, name = player.DisplayName })
+	notify(player, { kind = "info", text = "Solicitud enviada a " .. target.DisplayName })
+end
+handlers.tradeAccept = function(player, _p, msg)
+	local from = Players:GetPlayerByUserId(tonumber(msg.uid) or 0)
+	local reqs = tradeReq[player]
+	local at = from and reqs and reqs[from]
+	if not from or not at or os.clock() - at > 60 then return end
+	if reqs then
+		reqs[from] = nil
+	end
+	if tradeOf[player] or tradeOf[from] or not profiles[from] then return end
+	local t: Trade = { a = from, b = player, offer = { [from] = {}, [player] = {} }, ready = {} }
+	tradeOf[from] = t
+	tradeOf[player] = t
+	pushTrade(t)
+end
+handlers.tradeSet = function(player, p, msg)
+	local t = tradeOf[player]
+	if not t or type(msg.ids) ~= "table" then return end
+	local ids, seen = {}, {}
+	for _, id in msg.ids do
+		if type(id) == "string" and not seen[id] and #ids < TRADE_MAX and tradeable(findPet(p, id)) then
+			seen[id] = true
+			table.insert(ids, id)
+		end
+	end
+	t.offer[player] = ids
+	t.ready = {} -- cualquier cambio quita el "listo" de los dos
+	pushTrade(t)
+end
+handlers.tradeReady = function(player, _p, _msg)
+	local t = tradeOf[player]
+	if not t then return end
+	t.ready[player] = true
+	if not (t.ready[t.a] and t.ready[t.b]) then
+		pushTrade(t)
+		return
+	end
+	local pa, pb = profiles[t.a], profiles[t.b]
+	if not pa or not pb then
+		endTrade(t, "Se canceló el intercambio.")
+		return
+	end
+	local function collect(pp: Profile, ids: { string }): { Pet }?
+		local out = {}
+		for _, id in ids do
+			local pet = findPet(pp, id)
+			if not pet or not tradeable(pet) then return nil end
+			table.insert(out, pet)
+		end
+		return out
+	end
+	local moveA, moveB = collect(pa, t.offer[t.a] or {}), collect(pb, t.offer[t.b] or {})
+	if not moveA or not moveB then
+		endTrade(t, "Algo cambió y se canceló el intercambio.")
+		return
+	end
+	if #moveA == 0 and #moveB == 0 then
+		endTrade(t, "No había nada que cambiar.")
+		return
+	end
+	if bagCount(pa) - #moveA + #moveB > bagCap(pa) or bagCount(pb) - #moveB + #moveA > bagCap(pb) then
+		endTrade(t, "Una de las mochilas no tiene espacio.")
+		return
+	end
+	local function move(from: Profile, to: Profile, list: { Pet })
+		for _, pet in list do
+			local _, i = findPet(from, pet.id)
+			if i then
+				table.remove(from.pets, i)
+				table.insert(to.pets, pet)
+				if not pet.egg then
+					addSpecies(to, (pet :: any).sp or pet.r)
+				end
+			end
+		end
+	end
+	move(pa, pb, moveA)
+	move(pb, pa, moveB)
+	stat(pa, "trades", 1)
+	stat(pb, "trades", 1)
+	endTrade(t, "¡Intercambio hecho!")
+	for _, pl in { t.a, t.b } do
+		refreshZoo(pl)
+		syncAll(pl)
+	end
+end
+handlers.tradeCancel = function(player, _p, _msg)
+	local t = tradeOf[player]
+	if t then
+		endTrade(t, player.DisplayName .. " canceló el intercambio.")
+	end
+end
+
 local HUB_CF = CFrame.lookAt(Vector3.new(0, 6, 72), Vector3.new(0, 6, 0))
 Service.syncWeapon = syncWeapon
 Service.HUB_CF = HUB_CF
@@ -1476,6 +1952,12 @@ handlers.tp = function(player, p, msg)
 		end
 	elseif msg.where == "hub" or msg.where == "arena" then
 		char:PivotTo(HUB_CF)
+	elseif msg.where == "visit" then
+		local target = Players:GetPlayerByUserId(tonumber(msg.uid) or 0)
+		local cf = target and Zoo.homeCF(target)
+		if cf then
+			char:PivotTo(cf)
+		end
 	end
 end
 
@@ -1506,7 +1988,7 @@ end)
 local function onPlayerAdded(player: Player)
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
-	for _, n in { "Monedas", "Especies", "Capturas" } do
+	for _, n in { "Monedas", "Especies", "Renacer", "Capturas" } do
 		local v = Instance.new("IntValue")
 		v.Name = n
 		v.Parent = stats
@@ -1547,6 +2029,28 @@ local function onPlayerAdded(player: Player)
 		end
 	end
 	profiles[player] = p
+	;(stats :: any).Renacer.Value = (p :: any).reb or 0
+	-- solo se guardan los me gusta dados hoy
+	local q = p :: any
+	if type(q.liked) == "table" then
+		for k, d in q.liked do
+			if d ~= today() then q.liked[k] = nil end
+		end
+	end
+	passOf[p] = {}
+	task.spawn(function()
+		for _, ps in Eco.PASSES do
+			if ps.passId > 0 then
+				local ok, has = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, ps.passId)
+				if ok and has then
+					passOf[p][ps.id] = true
+				end
+			end
+		end
+		if player.Parent and profiles[player] == p then
+			syncAll(player)
+		end
+	end)
 	sessions[player] = {
 		waveStart = os.time(), waveCaptures = 0, waveCoins = 0, waveBest = 0,
 		lastAction = os.clock(), actionBudget = 8, dirtyState = false,
@@ -1590,6 +2094,11 @@ local function onPlayerAdded(player: Player)
 end
 
 local function onPlayerRemoving(player: Player)
+	local t = tradeOf[player]
+	if t then
+		endTrade(t, player.DisplayName .. " se fue del juego.")
+	end
+	tradeReq[player] = nil
 	saveProfile(player, true)
 	profiles[player] = nil
 	sessions[player] = nil
@@ -1619,7 +2128,11 @@ local function tick()
 		end
 		p.play += 1
 		local readyNow = 0
+		local fast = pass(p, "fast")
 		for _, item in p.pets do
+			if fast and item.egg and item.inc and item.hatchAt and not (item :: any).ready then
+				item.hatchAt -= 1 -- pase de incubación rápida: el doble de rápido
+			end
 			if item.egg and item.inc and item.hatchAt and now >= item.hatchAt and not (item :: any).ready then
 				-- ya no nace solo: queda listo para que el jugador lo abra
 				local x = item :: any
@@ -1668,6 +2181,18 @@ function Service.start()
 	restockMarket()
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, passId: number, bought: boolean)
+		local p = profiles[player]
+		if not bought or not p then return end
+		for _, ps in Eco.PASSES do
+			if ps.passId == passId and ps.passId > 0 then
+				passOf[p] = passOf[p] or {}
+				passOf[p][ps.id] = true
+				notify(player, { kind = "pass", name = ps.name })
+				syncAll(player)
+			end
+		end
+	end)
 	for _, pl in Players:GetPlayers() do
 		task.spawn(onPlayerAdded, pl)
 	end
@@ -1733,6 +2258,26 @@ function Service.start()
 			elseif cmd == "offline" then
 				notify(player, { kind = "offline", coins = arg, seconds = 3600 })
 				return "ok"
+			elseif cmd == "pass" then
+				passOf[p] = passOf[p] or {}
+				passOf[p][arg] = not passOf[p][arg]
+				syncAll(player)
+				return passOf[p][arg]
+			elseif cmd == "petx" then
+				-- arg = { r, sp, m, lv, n }
+				for _ = 1, arg.n or 1 do
+					table.insert(p.pets, { id = newId(), r = arg.r, m = arg.m, sp = arg.sp or arg.r, lv = arg.lv } :: any)
+				end
+				addSpecies(p, arg.sp or arg.r)
+				refreshZoo(player)
+				syncAll(player)
+				return #p.pets
+			elseif cmd == "raw" then
+				return p
+			elseif cmd == "likes" then
+				(p :: any).likes = arg
+				syncAll(player)
+				return arg
 			elseif cmd == "get" then
 				local eggs, stored, placed = 0, 0, 0
 				for _, it in p.pets do

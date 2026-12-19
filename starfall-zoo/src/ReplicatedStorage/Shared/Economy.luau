@@ -8,6 +8,7 @@ Economy.CPS = { 1, 2, 5, 11, 25, 60, 140, 330, 800, 1900, 4500 }
 
 -- Mutaciones: se deciden al conseguir el huevo y se descubren al nacer
 Economy.MUTATIONS = {
+	{ id = "rainbow", name = "Arcoíris", chance = 0.0015, mult = 10, color = Color3.fromRGB(255, 120, 210), rainbow = true },
 	{ id = "cosmic", name = "Cósmica", chance = 0.007, mult = 6, color = Color3.fromRGB(170, 120, 255) },
 	{ id = "neon", name = "Neón", chance = 0.025, mult = 3, color = Color3.fromRGB(255, 90, 200) },
 	{ id = "gold", name = "Dorada", chance = 0.06, mult = 2, color = Color3.fromRGB(255, 205, 70) },
@@ -18,11 +19,26 @@ for _, m in Economy.MUTATIONS do
 end
 
 -- sp: clave de la especie (la de la derecha de cada huevo produce más)
-function Economy.petCps(tier: number, mutation: string?, sp: string?): number
+-- lv: estrellas por fusión (1 a 3)
+Economy.STAR_MAX = 3
+Economy.STAR_MULT = { 1, 3.5, 12 }
+Economy.FUSE_NEED = 3
+function Economy.petCps(tier: number, mutation: string?, sp: string?, lv: number?): number
 	local base = Economy.CPS[tier] or 1
 	local m = mutation and Economy.MUT_BY_ID[mutation]
 	local Rar = require(script.Parent:WaitForChild("Rarities")) :: any
-	return math.floor(base * (if m then m.mult else 1) * Rar.speciesMult(sp) + 0.5)
+	return math.floor(base * (if m then m.mult else 1) * Rar.speciesMult(sp) * (Economy.STAR_MULT[lv or 1] or 1) + 0.5)
+end
+function Economy.stars(lv: number?): string
+	return string.rep("★", lv or 1)
+end
+
+-- Compañeros: mascotas equipadas que te siguen y te dan daño y suerte (fracciones: 0.2 = +20%)
+Economy.EQUIP_BASE = 3
+function Economy.companionBonus(tier: number, mutation: string?, lv: number?): (number, number)
+	local m = mutation and Economy.MUT_BY_ID[mutation]
+	local k = math.sqrt(Economy.STAR_MULT[lv or 1] or 1) * (if m then math.sqrt(m.mult) else 1)
+	return tier * 0.06 * k, tier * 0.03 * k
 end
 
 Economy.SELL_FACTOR = 25 -- vender = 25 segundos de producción
@@ -215,6 +231,81 @@ Economy.GIANT_WARNING = 60
 Economy.GIANT_LUCK = 4
 Economy.GIANT_MIN_TIER = 4
 Economy.GIANT_REWARD_SECONDS = 90
+
+-- ===== Renacer: reinicias monedas y mejoras a cambio de un multiplicador para siempre =====
+function Economy.rebirthCost(n: number): number
+	return math.floor(250000 * 6 ^ n)
+end
+function Economy.rebirthMult(n: number): number -- monedas
+	return 1 + 0.5 * n
+end
+function Economy.rebirthLuck(n: number): number
+	return 1 + 0.1 * n
+end
+function Economy.equipSlots(rebirths: number, pass: boolean?): number
+	return Economy.EQUIP_BASE + math.min(2, math.floor(rebirths / 2)) + (if pass then 2 else 0)
+end
+
+-- ===== Códigos (se canjean una vez por jugador) =====
+Economy.CODES = {
+	STARFALL = { coins = 5000, text = "★ 5.000 monedas" },
+	UNMINUTO = { egg = "Rare", text = "Huevo Raro" },
+	LUNA = { potion = { luck = 1 }, text = "Poción de suerte" },
+	NAVIDAD = { egg = "Epic", potion = { money = 1 }, text = "Huevo Épico + poción de dinero" },
+	METEORO = { spins = 2, text = "2 tiradas de ruleta" },
+}
+
+-- ===== Logros: se reclaman una vez =====
+-- stat: captures, species, hatched, fused, rebirths, likes, trades, bosses, total
+Economy.ACHIEVEMENTS = {
+	{ id = "cap10", icon = "☄", name = "Rompe rocas", desc = "Rompe 10 meteoritos", stat = "captures", goal = 10, coins = 500 },
+	{ id = "cap100", icon = "☄", name = "Cazador de meteoritos", desc = "Rompe 100 meteoritos", stat = "captures", goal = 100, egg = "Rare" },
+	{ id = "cap1000", icon = "☄", name = "Lluvia de estrellas", desc = "Rompe 1.000 meteoritos", stat = "captures", goal = 1000, egg = "Legendary" },
+	{ id = "hat10", icon = "🥚", name = "Incubador", desc = "Abre 10 huevos", stat = "hatched", goal = 10, coins = 1500 },
+	{ id = "hat100", icon = "🥚", name = "Granja estelar", desc = "Abre 100 huevos", stat = "hatched", goal = 100, egg = "Epic" },
+	{ id = "sp6", icon = "📖", name = "Explorador", desc = "Descubre 6 especies", stat = "species", goal = 6, potion = { luck = 1 } },
+	{ id = "sp15", icon = "📖", name = "Naturalista lunar", desc = "Descubre 15 especies", stat = "species", goal = 15, egg = "Legendary" },
+	{ id = "fuse1", icon = "✨", name = "Primera fusión", desc = "Fusiona 3 mascotas iguales", stat = "fused", goal = 1, coins = 2000 },
+	{ id = "fuse10", icon = "✨", name = "Alquimista", desc = "Haz 10 fusiones", stat = "fused", goal = 10, egg = "Mythic" },
+	{ id = "boss3", icon = "💥", name = "Equipo de rescate", desc = "Ayuda con 3 meteoritos gigantes", stat = "bosses", goal = 3, potion = { money = 1 } },
+	{ id = "reb1", icon = "🌟", name = "Renacido", desc = "Renace 1 vez", stat = "rebirths", goal = 1, egg = "Mythic" },
+	{ id = "like5", icon = "❤", name = "Corral famoso", desc = "Recibe 5 me gusta", stat = "likes", goal = 5, coins = 5000 },
+	{ id = "trade1", icon = "🤝", name = "Buen negocio", desc = "Haz un intercambio", stat = "trades", goal = 1, potion = { luck = 1 } },
+	{ id = "rich", icon = "💰", name = "Millonario", desc = "Gana 1.000.000 de monedas en total", stat = "total", goal = 1000000, egg = "Mythic" },
+}
+
+-- ===== Pases de Robux: passId = número del pase en Roblox (0 = todavía no creado) =====
+Economy.PASSES = {
+	{ id = "luck", passId = 0, icon = "🍀", name = "Suerte x2", desc = "Tus meteoritos salen más raros, para siempre" },
+	{ id = "money", passId = 0, icon = "💰", name = "Monedas x2", desc = "Ganas el doble de monedas, para siempre" },
+	{ id = "equip", passId = 0, icon = "🐾", name = "+2 compañeros", desc = "Dos mascotas más te acompañan" },
+	{ id = "fast", passId = 0, icon = "⚡", name = "Incubación rápida", desc = "Los huevos nacen el doble de rápido" },
+	{ id = "bag", passId = 0, icon = "🎒", name = "Mochila gigante", desc = "+30 espacios en la mochila" },
+}
+Economy.PASS_BY_ID = {}
+for _, ps in Economy.PASSES do
+	Economy.PASS_BY_ID[ps.id] = ps
+end
+
+-- ===== Visitantes: turistas que pasean por tu corral y dejan propinas =====
+Economy.VISITOR_EVERY = 45 -- segundos entre visitantes
+Economy.VISITOR_TIP = 20 -- segundos de tu producción
+
+-- ===== Huevo de evento (tiempo limitado) =====
+Economy.EVENT = {
+	id = "xmas", name = "Huevo Navideño", color = Color3.fromRGB(230, 60, 70),
+	starts = os.time({ year = 2026, month = 12, day = 1, hour = 0 }),
+	ends = os.time({ year = 2027, month = 1, day = 10, hour = 0 }),
+	price = 25000,
+	species = { -- r = rareza del animal; chance dentro del huevo
+		{ key = "Xmas_1", r = "Rare", chance = 0.6 },
+		{ key = "Xmas_2", r = "Epic", chance = 0.3 },
+		{ key = "Xmas_3", r = "Legendary", chance = 0.1 },
+	},
+}
+function Economy.eventActive(now: number): boolean
+	return now >= Economy.EVENT.starts and now < Economy.EVENT.ends
+end
 
 function Economy.format(n: number): string
 	n = math.floor(n)

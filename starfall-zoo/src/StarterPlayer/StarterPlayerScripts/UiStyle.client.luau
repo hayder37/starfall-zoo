@@ -20,9 +20,14 @@ local RAIL_COLORS = {
 RAIL_COLORS["Misiones"] = Color3.fromRGB(40, 175, 150)
 RAIL_COLORS["Semanal"] = Color3.fromRGB(255, 100, 70)
 RAIL_COLORS["Ruleta"] = Color3.fromRGB(215, 60, 200)
-local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Misiones", "Regalos", "Semanal", "Ruleta", "Ir al centro", "Mercado" }
+RAIL_COLORS["Social"] = Color3.fromRGB(60, 140, 235)
+RAIL_COLORS["Pases"] = Color3.fromRGB(40, 200, 120)
+RAIL_COLORS["Logros"] = Color3.fromRGB(230, 150, 30)
+RAIL_COLORS["Renacer"] = Color3.fromRGB(160, 80, 240)
+RAIL_COLORS["Evento"] = Color3.fromRGB(220, 50, 70)
+local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Misiones", "Regalos", "Semanal", "Ruleta", "Ir al centro", "Mercado", "Social", "Pases", "Logros", "Renacer", "Evento" }
 
-local RIGHT = { ["Misiones"] = true, ["Regalos"] = true, ["Semanal"] = true, ["Ruleta"] = true }
+local RIGHT = { ["Misiones"] = true, ["Regalos"] = true, ["Semanal"] = true, ["Ruleta"] = true, ["Logros"] = true, ["Renacer"] = true, ["Evento"] = true }
 
 local function uiScale(): number
 	local h = camera.ViewportSize.Y
@@ -55,6 +60,7 @@ local ICONS = {
 	["Probabilidades"] = "🎲", ["Índice"] = "📖", ["Mascotas"] = "🐾", ["Mejoras"] = "⚡",
 	["Regalos"] = "🎁", ["Ir al centro"] = "🏠", ["Mercado"] = "🥚", ["Misiones"] = "📜",
 	["Semanal"] = "📅", ["Ruleta"] = "🎰",
+	["Social"] = "👥", ["Pases"] = "💎", ["Logros"] = "🏅", ["Renacer"] = "🌟", ["Evento"] = "🎄",
 }
 local CAPTIONS = { ["Mercado"] = "Tienda", ["Ir al centro"] = "Mi corral", ["Probabilidades"] = "Suerte" }
 local TweenService0 = game:GetService("TweenService")
