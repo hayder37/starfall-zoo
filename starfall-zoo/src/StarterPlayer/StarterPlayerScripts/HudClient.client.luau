@@ -227,7 +227,7 @@ local zooBtn = railButton("Mi corral", 270)
 local marketBtn = railButton("Mercado", 324)
 marketBtn.BackgroundColor3 = Color3.fromRGB(120, 85, 20)
 marketBtn.Activated:Connect(function()
-	act({ a = "tp", where = "hub" })
+	act({ a = "tp", where = "shop" })
 	task.delay(0.3, function()
 		local p = gui:FindFirstChild("marketPanel")
 		if not (p and p.Visible) then
@@ -2115,18 +2115,18 @@ local function claimWeek(card: Frame?)
 	local w = state and state.week
 	if not w or w.claimed or claimingWeek then return end
 	claimingWeek = true
+	-- se pide el premio al instante; el regalo tiembla un momento mientras llega
+	act({ a = "weekly" })
 	local img = card and card:FindFirstChild("Gift", true) :: ImageLabel?
 	if img then
 		local t0 = os.clock()
-		while os.clock() - t0 < 1.2 do
-			local k = (os.clock() - t0) / 1.2
-			img.Rotation = math.sin(os.clock() * 40) * (4 + k * 16)
-			wheelTick()
-			task.wait(0.05 + (1 - k) * 0.08)
+		while os.clock() - t0 < 0.35 do
+			local k = (os.clock() - t0) / 0.35
+			img.Rotation = math.sin(os.clock() * 50) * (6 + k * 14)
+			task.wait()
 		end
 		giftOpenSfx:Play()
 	end
-	act({ a = "weekly" })
 	weekPanel.frame.Visible = false
 	openName = nil
 	claimingWeek = false

@@ -328,7 +328,20 @@ local function hasAlert(b: TextButton): (boolean, GuiObject?)
 	return false, nil
 end
 
--- animación de todas las baldosas (un solo bucle)
+-- avisos: se revisan 4 veces por segundo (no en cada cuadro)
+local alerts: { [TextButton]: GuiObject | boolean } = {}
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		for b in railInfo do
+			local a, badge = hasAlert(b)
+			alerts[b] = if a then (badge or true) else nil
+		end
+	end
+end)
+
+-- animación de todas las baldosas (un solo bucle). Solo giros y escalas suaves:
+-- mover de a 1-2 píxeles se veía a saltos.
 RunService.RenderStepped:Connect(function()
 	local t = os.clock()
 	for b, r in railInfo do
@@ -337,10 +350,12 @@ RunService.RenderStepped:Connect(function()
 			continue
 		end
 		if not b.Visible then continue end
-		local alert, badge = hasAlert(b)
-		-- el ícono flota y se mece suave; al pasar el mouse se inclina; al tocar baila
-		local bob = math.sin(t * 2.2 + r.seed) * 2.5
-		local rot = math.sin(t * 1.6 + r.seed) * 4
+		local al = alerts[b]
+		local alert = al ~= nil
+		local badge = if typeof(al) == "Instance" then al :: GuiObject else nil
+		-- el ícono se mece suave; al pasar el mouse se inclina; al tocar baila
+		local bob = 0
+		local rot = math.sin(t * 1.4 + r.seed) * 5
 		if r.hover then rot = -10 + math.sin(t * 8) * 3 end
 		local since = t - r.wiggleAt
 		if since < 0.5 then
@@ -351,7 +366,7 @@ RunService.RenderStepped:Connect(function()
 			local ph = (t + r.seed) % 2.4
 			if ph < 0.45 then
 				rot += math.sin(ph * 42) * 12 * (1 - ph / 0.45)
-				bob -= math.sin(ph / 0.45 * math.pi) * 6
+				bob -= math.floor(math.sin(ph / 0.45 * math.pi) * 9 + 0.5)
 			end
 			if badge then
 				local found = badge:FindFirstChild("Bob")
@@ -382,8 +397,8 @@ local function layout()
 		local ib = table.find(ORDER, railKey(b)) or 99
 		return ia < ib
 	end)
-	local tile = math.floor(84 * s)
-	local gap = math.floor(10 * s)
+	local tile = math.floor(92 * s)
+	local gap = math.floor(14 * s)
 	local left, right = {}, {}
 	for _, b in rails do
 		if b.Parent then
@@ -864,9 +879,14 @@ task.spawn(function()
 			img.Name = "CoinImg"
 			img.BackgroundTransparency = 1
 			img.Image = ART.coin
+			-- mismo lugar que la estrella (su centro), un poco más grande
+			local ap = c.AnchorPoint
+			local sz = c.Size
 			img.AnchorPoint = Vector2.new(0.5, 0.5)
-			img.Position = UDim2.new(c.Position.X.Scale, c.Position.X.Offset + c.AbsoluteSize.X / 2 / uiScale(), c.Position.Y.Scale, c.Position.Y.Offset + c.AbsoluteSize.Y / 2 / uiScale())
-			img.Size = UDim2.fromOffset(54, 54)
+			img.Position = UDim2.new(
+				c.Position.X.Scale + sz.X.Scale * (0.5 - ap.X), c.Position.X.Offset + sz.X.Offset * (0.5 - ap.X),
+				c.Position.Y.Scale + sz.Y.Scale * (0.5 - ap.Y), c.Position.Y.Offset + sz.Y.Offset * (0.5 - ap.Y))
+			img.Size = UDim2.new(sz.X.Scale * 1.3, sz.X.Offset * 1.3, sz.Y.Scale * 1.3, sz.Y.Offset * 1.3)
 			img.ZIndex = c.ZIndex + 1
 			img.Parent = pill
 			RunService.RenderStepped:Connect(function()

@@ -20,87 +20,140 @@ for _, b in BOARDS do
 	if ok then stores[b.id] = s else storeOk = false end
 end
 
--- ===== El cartel =====
+-- ===== Pantallas holográficas alrededor del proyector del centro =====
+-- Una pantalla por tabla, flotando sobre un emisor de luz. (HubFx las hace flotar y brillar.)
 local HUB_FLOOR = 2.66
-local pos = Vector3.new(-34, HUB_FLOOR, 46)
-local faceTo = Vector3.new(0, HUB_FLOOR, 74)
-local model = Instance.new("Model")
-model.Name = "Leaderboard"
-local W, H = 26, 13
-local base = CFrame.lookAt(pos, Vector3.new(faceTo.X, pos.Y, faceTo.Z))
-local function block(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material?): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Anchored = true
-	p.Size = size
-	p.CFrame = cf
-	p.Color = color
-	p.Material = mat or Enum.Material.SmoothPlastic
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = model
-	return p
-end
-local frameCol = Color3.fromRGB(245, 215, 230)
-block("LegL", Vector3.new(1.4, 6, 1.4), base * CFrame.new(-W / 2 + 2, 3, 0), frameCol)
-block("LegR", Vector3.new(1.4, 6, 1.4), base * CFrame.new(W / 2 - 2, 3, 0), frameCol)
-local screen = block("Screen", Vector3.new(W, H, 0.8), base * CFrame.new(0, 6 + H / 2, 0), Color3.fromRGB(36, 26, 70))
-block("Top", Vector3.new(W + 1.4, 1, 1.6), base * CFrame.new(0, 6 + H + 0.5, 0), frameCol)
-block("Bottom", Vector3.new(W + 1.4, 1, 1.6), base * CFrame.new(0, 6 - 0.5, 0), frameCol)
-local glow = block("Glow", Vector3.new(W - 1, 0.25, 0.3), base * CFrame.new(0, 6 + H + 1.05, 0), Color3.fromRGB(255, 200, 80), Enum.Material.Neon)
-glow.CanCollide = false
-model.Parent = workspace
-
-local gui = Instance.new("SurfaceGui")
-gui.Face = Enum.NormalId.Front
-gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-gui.PixelsPerStud = 40
-gui.LightInfluence = 0
-gui.Brightness = 1.4
-gui.MaxDistance = 220
-gui.Parent = screen
-local title = Instance.new("TextLabel")
-title.BackgroundTransparency = 1
-title.Size = UDim2.new(1, 0, 0, 70)
-title.Font = Enum.Font.FredokaOne
-title.TextScaled = true
-title.TextColor3 = Color3.fromRGB(255, 220, 110)
-title.Text = "🏆 Mejores astronautas"
-title.Parent = gui
+local CYAN = Color3.fromRGB(80, 230, 255)
+local folder = Instance.new("Folder")
+folder.Name = "Leaderboards"
+local SPOTS = { -- ángulo (grados) alrededor del centro; 90 = hacia la entrada principal
+	60, 120, 270, -- dos a los lados de la entrada (sin tapar el planeta) y uno atrás
+}
+local RADIUS = 28
+local W, H = 15, 10.5
 local cols: { Frame } = {}
-for i, b in BOARDS do
-	local col = Instance.new("Frame")
-	col.BackgroundColor3 = Color3.fromRGB(56, 42, 100)
-	col.Position = UDim2.new((i - 1) / 3, 10, 0, 80)
-	col.Size = UDim2.new(1 / 3, -20, 1, -94)
-	col.Parent = gui
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 18)
-	c.Parent = col
-	local st = Instance.new("UIStroke")
-	st.Color = b.color
-	st.Thickness = 4
-	st.Parent = col
+for i, bd in BOARDS do
+	local ang = math.rad(SPOTS[i])
+	local pos = Vector3.new(math.cos(ang) * RADIUS, HUB_FLOOR, math.sin(ang) * RADIUS)
+	local out = Vector3.new(math.cos(ang), 0, math.sin(ang))
+	local base = CFrame.lookAt(pos, pos + out)
+	local m = Instance.new("Model")
+	m.Name = "Board_" .. bd.id
+	local function block(name: string, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, transp: number?): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = shape
+		p.Anchored = true
+		p.CanCollide = false
+		p.CastShadow = false
+		p.Size = size
+		p.CFrame = cf
+		p.Color = color
+		p.Material = mat
+		p.Transparency = transp or 0
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = m
+		return p
+	end
+	-- emisor en el piso
+	local em = block("Emitter", Enum.PartType.Cylinder, Vector3.new(0.8, 5, 5), base * CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(60, 55, 110), Enum.Material.Metal)
+	em.CanCollide = true
+	block("EmitterGlow", Enum.PartType.Cylinder, Vector3.new(0.2, 4, 4), base * CFrame.new(0, 0.85, 0) * CFrame.Angles(0, 0, math.rad(90)), bd.color, Enum.Material.Neon)
+	-- cono de luz hacia la pantalla
+	local beam = block("Beam", Enum.PartType.Block, Vector3.new(W * 0.8, 3.6, 0.2), base * CFrame.new(0, 2.8, 0), bd.color, Enum.Material.Neon, 0.86)
+	beam:AddTag("HoloBeam")
+	-- pantalla: vidrio oscuro con marco de neón
+	local cy = 4.6 + H / 2
+	local screen = block("Screen", Enum.PartType.Block, Vector3.new(W, H, 0.3), base * CFrame.new(0, cy, 0), Color3.fromRGB(12, 14, 40), Enum.Material.Glass, 0.15)
+	for _, f in {
+		{ Vector3.new(W + 0.6, 0.3, 0.4), CFrame.new(0, H / 2 + 0.15, 0) }, { Vector3.new(W + 0.6, 0.3, 0.4), CFrame.new(0, -H / 2 - 0.15, 0) },
+		{ Vector3.new(0.3, H, 0.4), CFrame.new(W / 2 + 0.15, 0, 0) }, { Vector3.new(0.3, H, 0.4), CFrame.new(-W / 2 - 0.15, 0, 0) },
+	} do
+		block("Frame", Enum.PartType.Block, f[1], screen.CFrame * f[2], bd.color, Enum.Material.Neon)
+	end
+	-- esquinas brillantes
+	for _, cx in { -1, 1 } do
+		for _, cyy in { -1, 1 } do
+			block("Corner", Enum.PartType.Block, Vector3.new(0.9, 0.9, 0.5), screen.CFrame * CFrame.new(cx * (W / 2 + 0.15), cyy * (H / 2 + 0.15), 0), Color3.new(1, 1, 1), Enum.Material.Neon)
+		end
+	end
+	m.PrimaryPart = screen
+	m:SetAttribute("Float", true)
+	m:AddTag("HoloBoard")
+	m.Parent = folder
+	-- contenido
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front -- mira hacia afuera (LookVector)
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 50
+	gui.LightInfluence = 0
+	gui.Brightness = 1.6
+	gui.MaxDistance = 200
+	gui.Parent = screen
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(10, 14, 40)
+	bg.BackgroundTransparency = 0.15
+	bg.Parent = gui
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new(bd.color:Lerp(Color3.new(0, 0, 0), 0.55), Color3.fromRGB(8, 10, 30))
+	grad.Rotation = 90
+	grad.Parent = bg
+	-- líneas de escaneo (se mueven en HubFx)
+	local scan = Instance.new("Frame")
+	scan.Name = "Scan"
+	scan.Size = UDim2.new(1, 0, 0, 60)
+	scan.BackgroundColor3 = bd.color
+	scan.BackgroundTransparency = 0.85
+	scan.BorderSizePixel = 0
+	scan.ZIndex = 5
+	scan.Parent = bg
 	local head = Instance.new("TextLabel")
 	head.BackgroundTransparency = 1
-	head.Size = UDim2.new(1, 0, 0, 48)
+	head.Position = UDim2.fromOffset(0, 14)
+	head.Size = UDim2.new(1, 0, 0, 80)
 	head.Font = Enum.Font.FredokaOne
 	head.TextScaled = true
-	head.TextColor3 = b.color
-	head.Text = b.title
-	head.Parent = col
+	head.TextColor3 = bd.color
+	head.Text = bd.title
+	head.ZIndex = 3
+	head.Parent = bg
+	local hs = Instance.new("UIStroke")
+	hs.Color = Color3.new(0, 0, 0)
+	hs.Thickness = 3
+	hs.Parent = head
+	local sub = Instance.new("TextLabel")
+	sub.BackgroundTransparency = 1
+	sub.Position = UDim2.fromOffset(0, 92)
+	sub.Size = UDim2.new(1, 0, 0, 34)
+	sub.Font = Enum.Font.GothamBold
+	sub.TextScaled = true
+	sub.TextColor3 = Color3.fromRGB(190, 200, 255)
+	sub.Text = "TOP 10 • ESTACIÓN LUNAR"
+	sub.ZIndex = 3
+	sub.Parent = bg
+	local line = Instance.new("Frame")
+	line.Position = UDim2.new(0.06, 0, 0, 134)
+	line.Size = UDim2.new(0.88, 0, 0, 4)
+	line.BackgroundColor3 = bd.color
+	line.BorderSizePixel = 0
+	line.ZIndex = 3
+	line.Parent = bg
 	local list = Instance.new("Frame")
 	list.Name = "List"
 	list.BackgroundTransparency = 1
-	list.Position = UDim2.fromOffset(12, 54)
-	list.Size = UDim2.new(1, -24, 1, -62)
-	list.Parent = col
+	list.Position = UDim2.new(0.06, 0, 0, 150)
+	list.Size = UDim2.new(0.88, 0, 1, -166)
+	list.ZIndex = 3
+	list.Parent = bg
 	local lay = Instance.new("UIListLayout")
-	lay.Padding = UDim.new(0, 4)
+	lay.Padding = UDim.new(0, 6)
 	lay.SortOrder = Enum.SortOrder.LayoutOrder
 	lay.Parent = list
 	cols[i] = list
 end
+folder.Parent = workspace
 
 local MEDAL = { Color3.fromRGB(255, 205, 60), Color3.fromRGB(210, 215, 235), Color3.fromRGB(230, 150, 90) }
 local function fill(i: number, rows: { { name: string, value: number } })
@@ -113,7 +166,8 @@ local function fill(i: number, rows: { { name: string, value: number } })
 		local t = Instance.new("TextLabel")
 		t.LayoutOrder = k
 		t.BackgroundTransparency = 1
-		t.Size = UDim2.new(1, 0, 0.1, -4)
+		t.Size = UDim2.new(1, 0, 0.1, -6)
+		t.ZIndex = 4
 		t.Font = Enum.Font.FredokaOne
 		t.TextScaled = true
 		t.TextXAlignment = Enum.TextXAlignment.Left

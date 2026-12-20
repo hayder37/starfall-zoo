@@ -1952,6 +1952,18 @@ handlers.tp = function(player, p, msg)
 		end
 	elseif msg.where == "hub" or msg.where == "arena" then
 		char:PivotTo(HUB_CF)
+	elseif msg.where == "shop" then
+		-- frente a la Tienda de huevos, mirándola
+		local hub = workspace:FindFirstChild("Hub")
+		local shop = hub and hub:FindFirstChild("EggShop") :: Model?
+		if shop then
+			local pv = shop:GetPivot()
+			local spot = pv.Position + pv.LookVector * 13
+			spot = Vector3.new(spot.X, 6, spot.Z)
+			char:PivotTo(CFrame.lookAt(spot, Vector3.new(pv.Position.X, 6, pv.Position.Z)))
+		else
+			char:PivotTo(HUB_CF)
+		end
 	elseif msg.where == "visit" then
 		local target = Players:GetPlayerByUserId(tonumber(msg.uid) or 0)
 		local cf = target and Zoo.homeCF(target)
