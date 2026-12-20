@@ -300,16 +300,29 @@ local function makePanel(name: string, titleText: string): Panel
 	local f = Instance.new("Frame")
 	f.Name = name .. "Panel"
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.Position = UDim2.fromScale(0.5, 0.53)
-	f.Size = UDim2.new(0, 620, 0.72, 0)
+	f.Position = UDim2.fromScale(0.5, 0.52)
+	-- mismo tamaño y estilo que el Índice: 900 x 600, con estrellitas en el fondo
+	f.Size = UDim2.fromOffset(900, 600)
 	f.BackgroundColor3 = BG
 	f.Visible = false
-	corner(f, 18)
+	corner(f, 22)
 	stroke(f, Color3.fromRGB(110, 90, 200), 2)
 	local size = Instance.new("UISizeConstraint")
-	size.MaxSize = Vector2.new(620, 560)
+	size.MaxSize = Vector2.new(1060, 640)
 	size.MinSize = Vector2.new(320, 300)
 	size.Parent = f
+	for k = 1, 26 do
+		local st = Instance.new("Frame")
+		local sz = 2 + (k % 3)
+		st.AnchorPoint = Vector2.new(0.5, 0.5)
+		st.Position = UDim2.fromScale(((k * 53) % 100) / 100, 0.15 + ((k * 37) % 85) / 100)
+		st.Size = UDim2.fromOffset(sz, sz)
+		st.BackgroundColor3 = Color3.new(1, 1, 1)
+		st.BackgroundTransparency = 0.55 + (k % 3) * 0.12
+		st.BorderSizePixel = 0
+		corner(st, 3)
+		st.Parent = f
+	end
 	f.Parent = gui
 	local accent = PANEL_ACCENT[name] or Color3.fromRGB(140, 110, 255)
 	f.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -325,9 +338,9 @@ local function makePanel(name: string, titleText: string): Panel
 	local header = Instance.new("Frame")
 	header.Name = "Header"
 	header.Position = UDim2.fromOffset(8, 8)
-	header.Size = UDim2.new(1, -16, 0, 62)
+	header.Size = UDim2.new(1, -16, 0, 70)
 	header.BackgroundColor3 = accent
-	corner(header, 14)
+	corner(header, 16)
 	header.Parent = f
 	local hg = Instance.new("UIGradient")
 	hg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 140, 170))
@@ -353,8 +366,8 @@ local function makePanel(name: string, titleText: string): Panel
 		corner(st, 3)
 		st.Parent = header
 	end
-	local title = label(f, titleText, 28, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
-	title.Position = UDim2.fromOffset(24, 12)
+	local title = label(f, titleText, 30, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	title.Position = UDim2.fromOffset(28, 14)
 	title.ZIndex = 2
 	local tstroke = Instance.new("UIStroke")
 	tstroke.Color = accent:Lerp(Color3.new(0, 0, 0), 0.65)
@@ -363,15 +376,15 @@ local function makePanel(name: string, titleText: string): Panel
 	title.Size = UDim2.new(1, -90, 0, 32)
 	local sub = label(f, "", 14, Color3.fromRGB(255, 255, 255))
 	sub.TextTransparency = 0.12
-	sub.Position = UDim2.fromOffset(24, 44)
+	sub.Position = UDim2.fromOffset(30, 50)
 	sub.ZIndex = 2
 	sub.Size = UDim2.new(1, -90, 0, 20)
 	local close = button(f, "X", Color3.fromRGB(235, 70, 95), Color3.new(1, 1, 1))
 	close.AnchorPoint = Vector2.new(1, 0)
-	close.Position = UDim2.new(1, -18, 0, 18)
+	close.Position = UDim2.new(1, -22, 0, 21)
 	close.ZIndex = 3
-	corner(close, 21)
-	close.Size = UDim2.fromOffset(42, 42)
+	corner(close, 22)
+	close.Size = UDim2.fromOffset(44, 44)
 	close.TextSize = 18
 	close.Activated:Connect(function()
 		f.Visible = false
@@ -388,8 +401,8 @@ local function makePanel(name: string, titleText: string): Panel
 	fl.Padding = UDim.new(0, 8)
 	fl.Parent = footer
 	local body = Instance.new("ScrollingFrame")
-	body.Position = UDim2.fromOffset(22, 76)
-	body.Size = UDim2.new(1, -44, 1, -140)
+	body.Position = UDim2.fromOffset(22, 92)
+	body.Size = UDim2.new(1, -44, 1, -160)
 	body.BackgroundTransparency = 1
 	body.BorderSizePixel = 0
 	body.ScrollBarThickness = 6
@@ -446,11 +459,18 @@ local function boneRot(bone: string, t: number, flyer: boolean): CFrame
 	return CFrame.identity
 end
 
+-- Cada ViewportFrame que se mueve se vuelve a dibujar entero: animar decenas a la vez bajaba los FPS
+-- y se veían a saltos. Ahora solo se anima la tarjeta que tiene el mouse encima (o las marcadas "Live").
+local function mouseOver(g: GuiObject, m: Vector2): boolean
+	local p, s = g.AbsolutePosition, g.AbsoluteSize
+	return m.X >= p.X and m.X <= p.X + s.X and m.Y >= p.Y and m.Y <= p.Y + s.Y
+end
 RunService.RenderStepped:Connect(function()
 	if openName == nil then
 		return
 	end
 	local t = os.clock()
+	local mouse = UserInputService:GetMouseLocation()
 	for i = #spinners, 1, -1 do
 		local s = spinners[i]
 		if not s.vp.Parent then
@@ -458,6 +478,10 @@ RunService.RenderStepped:Connect(function()
 			continue
 		end
 		if not s.vp.Visible then
+			continue
+		end
+		local host = (s.vp.Parent :: Instance):IsA("GuiObject") and s.vp.Parent :: GuiObject or s.vp
+		if not (s.vp:GetAttribute("Live") or mouseOver(host, mouse)) then
 			continue
 		end
 		local tt = t + s.seed
@@ -643,7 +667,8 @@ end)
 
 -- ===== Paneles más anchos para las tarjetas grandes =====
 local function widen(p: Panel, w: number)
-	p.frame.Size = UDim2.new(0, w, 0.8, 0)
+	w = math.max(w, 900)
+	p.frame.Size = UDim2.fromOffset(w, if w > 900 then 640 else 600)
 	local c = p.frame:FindFirstChildOfClass("UISizeConstraint")
 	if c then
 		c.MaxSize = Vector2.new(w, 700)
@@ -790,31 +815,55 @@ local function itemCard(parent: Instance, order: number, pet: any, static: boole
 	return card
 end
 
+-- Mascotas al estilo del Índice: cuadrícula de tarjetas a la izquierda y ficha de la elegida a la derecha
+local petSel: string? = nil
+local petDetail: Frame? = nil
 renderers.pets = function()
 	if not state then return end
 	local body = petsPanel.body
+	if not petDetail then
+		body.Size = UDim2.new(1, -44 - 320, 1, -160)
+		-- los botones de abajo solo bajo la cuadrícula (no debajo de la ficha)
+		petsPanel.footer.Size = UDim2.new(1, -44 - 320, 0, 44)
+		for btn, w in { [bestBtn] = 128, [sellStoredBtn] = 140, [slotBtn] = 132, [compBtn] = 104 } do
+			btn.Size = UDim2.fromOffset(w, 44)
+			btn.TextSize = 13
+			btn.TextWrapped = true
+		end
+		local grid = body:FindFirstChildOfClass("UIGridLayout")
+		if grid then
+			grid.CellSize = UDim2.fromOffset(122, 158)
+			grid.CellPadding = UDim2.fromOffset(9, 9)
+		end
+		local d = Instance.new("Frame")
+		d.Name = "Detail"
+		d.AnchorPoint = Vector2.new(1, 0)
+		d.Position = UDim2.new(1, -20, 0, 92)
+		d.Size = UDim2.new(0, 310, 1, -112)
+		d.BackgroundColor3 = BG2
+		corner(d, 18)
+		d.Parent = petsPanel.frame
+		petDetail = d
+	end
+	local detail = petDetail :: Frame
 	for _, c in body:GetChildren() do
-		if c:IsA("Frame") then c:Destroy() end
+		if c:IsA("Frame") or c:IsA("TextButton") then c:Destroy() end
+	end
+	for _, c in detail:GetChildren() do
+		if not c:IsA("UICorner") then c:Destroy() end
 	end
 	local storedValue = 0
-	for _, pet in state.pets do
-		if not pet.placed and not pet.egg then
-			local r = Rarities.byId[pet.r]
-			if not pet.eq then
-				storedValue += Eco.petCps(r.tier, pet.m, pet.sp, pet.lv) * Eco.SELL_FACTOR
-			end
-		end
-	end
-	local inCorral = 0
-	for _, pet in state.pets do
-		if pet.slot then inCorral += 1 end
-	end
-	local eqCount = 0
+	local inCorral, eqCount = 0, 0
 	local sameCount: { [string]: number } = {}
 	local function fkey(pet: any): string
 		return string.format("%s|%s|%s|%d", pet.r, tostring(pet.sp), tostring(pet.m), pet.lv or 1)
 	end
 	for _, pet in state.pets do
+		local r = Rarities.byId[pet.r]
+		if not pet.placed and not pet.egg and not pet.eq then
+			storedValue += Eco.petCps(r.tier, pet.m, pet.sp, pet.lv) * Eco.SELL_FACTOR
+		end
+		if pet.slot then inCorral += 1 end
 		if pet.eq then eqCount += 1 end
 		if not pet.egg and not pet.hatching then
 			sameCount[fkey(pet)] = (sameCount[fkey(pet)] or 0) + 1
@@ -832,82 +881,168 @@ renderers.pets = function()
 		return petSort(a, b)
 	end)
 	if #list == 0 then
-		local f = Instance.new("Frame")
-		f.BackgroundTransparency = 1
-		f.Parent = body
-		local l = label(f, "Aún no tienes huevos.\n¡Rompe un meteorito!", 16, MUTED)
-		l.Size = UDim2.fromScale(1, 1)
+		local l = label(detail, "Aún no tienes mascotas.\n¡Rompe un meteorito para conseguir tu primer huevo!", 16, MUTED, Enum.Font.FredokaOne)
+		l.Size = UDim2.new(1, -30, 1, 0)
+		l.Position = UDim2.fromOffset(15, 0)
+		l.TextWrapped = true
+		l.TextXAlignment = Enum.TextXAlignment.Center
+		return
 	end
+	local selected = list[1]
+	for _, pet in list do
+		if pet.id == petSel then selected = pet end
+	end
+	petSel = selected.id
 	local serverNow = workspace:GetServerTimeNow()
+	local function status(pet: any): (string, Color3)
+		if pet.hatching then return "✨", GOLD end
+		if pet.ready then return "✨", GREEN end
+		if pet.egg and pet.placed then return "⏳", Color3.fromRGB(230, 160, 50) end
+		if pet.placed then return "🏠", Color3.fromRGB(60, 190, 110) end
+		if pet.eq then return "🐾", Color3.fromRGB(80, 170, 255) end
+		return "🎒", Color3.fromRGB(110, 100, 170)
+	end
 	for i, pet in list do
-		local card = itemCard(body, i, pet, i > 24)
-		local stage = card:FindFirstChild("Stage") :: Frame
-		local badgeText, badgeCol
-		if pet.hatching then
-			badgeText, badgeCol = "✨ ¡Naciendo!", GOLD
-		elseif pet.ready then
-			badgeText, badgeCol = "✨ ¡Listo!", GREEN
-		elseif pet.egg and pet.placed then
-			badgeText, badgeCol = "⏳ " .. mmss((pet.hatchAt or serverNow) - serverNow), Color3.fromRGB(200, 140, 40)
-		elseif pet.placed then
-			badgeText, badgeCol = "🏠 Corral", Color3.fromRGB(40, 150, 80)
-		elseif pet.eq then
-			badgeText, badgeCol = "🐾 Te sigue", Color3.fromRGB(40, 130, 200)
-		else
-			badgeText, badgeCol = "🎒 Mochila", Color3.fromRGB(70, 60, 120)
-		end
-		local badge = pill(stage, badgeText, badgeCol)
-		badge.AnchorPoint = Vector2.new(1, 0)
-		badge.Position = UDim2.new(1, -6, 0, 6)
-		if pet.hatching then
-			continue
-		end
-		local toggle = button(card, if pet.placed then "Guardar" else (if pet.egg then "Incubar" else "Colocar"), if pet.placed then Color3.fromRGB(70, 62, 110) else GREEN, if pet.placed then TEXT else nil)
-		toggle.Position = UDim2.fromOffset(10, 198)
-		toggle.Size = UDim2.new(0.5, -14, 0, 46)
-		toggle.TextSize = 15
-		toggle.Activated:Connect(function()
-			act({ a = if pet.placed then "store" else "place", id = pet.id })
-		end)
 		local r = Rarities.byId[pet.r]
-		local value = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m, pet.sp, pet.lv) * Eco.SELL_FACTOR
-		local sell = button(card, "Vender\n★" .. Eco.format(value), GOLD)
-		sell.Position = UDim2.new(0.5, 4, 0, 198)
-		sell.Size = UDim2.new(0.5, -14, 0, 46)
-		sell.TextSize = 13
-		sell.Activated:Connect(function()
-			if armedSell[pet.id] and os.clock() - armedSell[pet.id] < 2.5 then
-				act({ a = "sell", id = pet.id })
-			else
-				armedSell[pet.id] = os.clock()
-				sell.Text = "¿Seguro?"
-			end
-		end)
-		if not pet.egg then
-			-- compañero y fusión
-			local eq = button(card, if pet.eq then "Quitar" else "🐾 Seguir", if pet.eq then Color3.fromRGB(70, 62, 110) else Color3.fromRGB(80, 190, 255), if pet.eq then TEXT else nil)
-			eq.Position = UDim2.fromOffset(10, 250)
-			eq.Size = UDim2.new(0.5, -14, 0, 44)
-			eq.TextSize = 14
-			eq.Activated:Connect(function()
-				act({ a = "equip", id = pet.id })
-			end)
-			local have = sameCount[fkey(pet)] or 0
-			local maxed = (pet.lv or 1) >= Eco.STAR_MAX
-			local canFuse = have >= Eco.FUSE_NEED and not maxed
-			local fu = button(card, if maxed then "★★★ Máx" else string.format("✨ Fusionar %d/%d", math.min(have, Eco.FUSE_NEED), Eco.FUSE_NEED),
-				if canFuse then Color3.fromRGB(255, 120, 220) else Color3.fromRGB(55, 48, 90), if canFuse then nil else MUTED)
-			fu.Position = UDim2.new(0.5, 4, 0, 250)
-			fu.Size = UDim2.new(0.5, -14, 0, 44)
-			fu.TextSize = 13
-			fu.TextWrapped = true
-			fu.AutoButtonColor = canFuse
-			fu.Activated:Connect(function()
-				if canFuse then
-					act({ a = "fuse", id = pet.id })
-				end
-			end)
+		local mut = pet.m and Eco.MUT_BY_ID[pet.m]
+		local col = if mut then mut.color else r.color
+		local sel = pet.id == petSel
+		local card = Instance.new("TextButton")
+		card.Text = ""
+		card.AutoButtonColor = false
+		card:SetAttribute("Polished", true)
+		card.LayoutOrder = i
+		card.BackgroundColor3 = if sel then col:Lerp(BG2, 0.6) else BG2
+		corner(card, 14)
+		local cs = Instance.new("UIStroke")
+		cs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		cs.Color = if sel then Color3.new(1, 1, 1) else col
+		cs.Thickness = if sel then 3 else 1.6
+		cs.Transparency = if sel then 0 else 0.25
+		cs.Parent = card
+		card.Parent = body
+		local stage = showcase(card, col, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 104, if pet.egg then 1.0 else 0.92, false)
+		stage.Position = UDim2.fromOffset(6, 6)
+		stage.Size = UDim2.new(1, -12, 0, 104)
+		local ic, icCol = status(pet)
+		local st = label(stage, ic, 14, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		st.BackgroundTransparency = 0
+		st.BackgroundColor3 = icCol
+		st.AnchorPoint = Vector2.new(1, 0)
+		st.Position = UDim2.new(1, -4, 0, 4)
+		st.Size = UDim2.fromOffset(24, 24)
+		st.TextXAlignment = Enum.TextXAlignment.Center
+		st.ZIndex = 4
+		corner(st, 12)
+		if not pet.egg and (pet.lv or 1) > 1 then
+			local sp = pill(stage, Eco.stars(pet.lv), Color3.fromRGB(255, 190, 40), Color3.fromRGB(70, 40, 0))
+			sp.Position = UDim2.fromOffset(4, 4)
 		end
+		local nm = label(card, if pet.egg then "Huevo " .. r.name else (pet.name or r.creature), 14, col:Lerp(Color3.new(1, 1, 1), 0.4), Enum.Font.FredokaOne)
+		nm.Position = UDim2.fromOffset(6, 114)
+		nm.Size = UDim2.new(1, -12, 0, 18)
+		nm.TextXAlignment = Enum.TextXAlignment.Center
+		nm.TextTruncate = Enum.TextTruncate.AtEnd
+		local info = label(card, if pet.egg then (if pet.placed then mmss((pet.hatchAt or serverNow) - serverNow) else "Sin incubar") else "★ " .. Eco.format(Eco.petCps(r.tier, pet.m, pet.sp, pet.lv)) .. "/s", 12, if pet.egg then MUTED else GOLD, Enum.Font.FredokaOne)
+		info.Position = UDim2.fromOffset(6, 133)
+		info.Size = UDim2.new(1, -12, 0, 16)
+		info.TextXAlignment = Enum.TextXAlignment.Center
+		card.Activated:Connect(function()
+			petSel = pet.id
+			renderers.pets()
+		end)
+	end
+	-- ===== ficha de la elegida =====
+	local pet = selected
+	local r = Rarities.byId[pet.r]
+	local mut = pet.m and Eco.MUT_BY_ID[pet.m]
+	local col = if mut then mut.color else r.color
+	local stage = showcase(detail, col, if pet.egg then eggModel(r.id) else petModel(pet.sp or r.id), 190, if pet.egg then 1.0 else 0.85, false)
+	stage.Position = UDim2.fromOffset(10, 10)
+	stage.Size = UDim2.new(1, -20, 0, 190)
+	local vp = stage:FindFirstChildWhichIsA("ViewportFrame", true)
+	if vp then vp:SetAttribute("Live", true) end
+	local nm = label(detail, if pet.egg then (if pet.ev then Eco.EVENT.name else "Huevo " .. r.name) else (pet.name or r.creature), 24, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	nm.Position = UDim2.fromOffset(16, 206)
+	nm.Size = UDim2.new(1, -32, 0, 28)
+	nm.TextTruncate = Enum.TextTruncate.AtEnd
+	local tags = Instance.new("Frame")
+	tags.BackgroundTransparency = 1
+	tags.Position = UDim2.fromOffset(16, 236)
+	tags.Size = UDim2.new(1, -32, 0, 22)
+	tags.Parent = detail
+	local tl = Instance.new("UIListLayout")
+	tl.FillDirection = Enum.FillDirection.Horizontal
+	tl.Padding = UDim.new(0, 6)
+	tl.Parent = tags
+	pill(tags, string.upper(r.name), r.color:Lerp(Color3.new(0, 0, 0), 0.15))
+	if mut then pill(tags, "✦ " .. mut.name, mut.color:Lerp(Color3.new(0, 0, 0), 0.25)) end
+	if not pet.egg and (pet.lv or 1) > 1 then pill(tags, Eco.stars(pet.lv), Color3.fromRGB(255, 190, 40), Color3.fromRGB(70, 40, 0)) end
+	-- datos en filas (como la ficha del Índice)
+	local rows = Instance.new("Frame")
+	rows.Position = UDim2.fromOffset(16, 266)
+	rows.Size = UDim2.new(1, -32, 0, 84)
+	rows.BackgroundColor3 = Color3.fromRGB(18, 15, 40)
+	corner(rows, 12)
+	rows.Parent = detail
+	local sellValue = if pet.egg then math.floor(Eco.CPS[r.tier] * Eco.SELL_FACTOR * Eco.EGG_SELL) else Eco.petCps(r.tier, pet.m, pet.sp, pet.lv) * Eco.SELL_FACTOR
+	local ic, _ = status(pet)
+	local stText = if pet.hatching then "¡Naciendo!" elseif pet.ready then "¡Listo para abrir!" elseif pet.egg and pet.placed then "Incubando" elseif pet.placed then "En tu corral" elseif pet.eq then "Te acompaña" else "En la mochila"
+	local data = {
+		{ if pet.egg then "Nace en" else "Produce", if pet.egg then mmss(if pet.placed then (pet.hatchAt or serverNow) - serverNow else Eco.INCUBATE[r.tier]) else "★ " .. Eco.format(Eco.petCps(r.tier, pet.m, pet.sp, pet.lv)) .. "/s" },
+		{ "Se vende por", "★ " .. Eco.format(sellValue) },
+		{ "Estado", ic .. " " .. stText },
+	}
+	for k, row in data do
+		local y = 6 + (k - 1) * 26
+		local a1 = label(rows, row[1], 13, MUTED, Enum.Font.GothamBold)
+		a1.Position = UDim2.fromOffset(12, y)
+		a1.Size = UDim2.new(0.5, -12, 0, 22)
+		local a2 = label(rows, row[2], 14, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		a2.Position = UDim2.new(0.5, 0, 0, y)
+		a2.Size = UDim2.new(0.5, -12, 0, 22)
+		a2.TextXAlignment = Enum.TextXAlignment.Right
+	end
+	if pet.hatching then return end
+	-- acciones
+	local acts = Instance.new("Frame")
+	acts.BackgroundTransparency = 1
+	acts.AnchorPoint = Vector2.new(0, 1)
+	acts.Position = UDim2.new(0, 16, 1, -12)
+	acts.Size = UDim2.new(1, -32, 0, 104)
+	acts.Parent = detail
+	local function act2(text: string, color: Color3, x: number, y: number, w: number, fn: () -> (), textColor: Color3?): TextButton
+		local bt = button(acts, text, color, textColor)
+		bt.Position = UDim2.new(x, if x > 0 then 4 else 0, 0, y)
+		bt.Size = UDim2.new(w, if w < 1 then -4 else 0, 0, 48)
+		bt.TextSize = 15
+		bt.TextWrapped = true
+		bt.Activated:Connect(fn)
+		return bt
+	end
+	act2(if pet.placed then "Guardar" else (if pet.egg then "🥚 Incubar" else "🏠 Colocar"), if pet.placed then Color3.fromRGB(70, 62, 110) else GREEN, 0, 0, if pet.egg then 0.5 else 0.5, function()
+		act({ a = if pet.placed then "store" else "place", id = pet.id })
+	end, if pet.placed then TEXT else nil)
+	local sellBtn: TextButton
+	sellBtn = act2("Vender ★" .. Eco.format(sellValue), GOLD, 0.5, 0, 0.5, function()
+		if armedSell[pet.id] and os.clock() - armedSell[pet.id] < 2.5 then
+			act({ a = "sell", id = pet.id })
+		else
+			armedSell[pet.id] = os.clock()
+			sellBtn.Text = "¿Seguro?"
+		end
+	end)
+	if not pet.egg then
+		act2(if pet.eq then "Quitar" else "🐾 Seguir", if pet.eq then Color3.fromRGB(70, 62, 110) else Color3.fromRGB(80, 170, 255), 0, 56, 0.5, function()
+			act({ a = "equip", id = pet.id })
+		end, if pet.eq then TEXT else nil)
+		local have = sameCount[fkey(pet)] or 0
+		local maxed = (pet.lv or 1) >= Eco.STAR_MAX
+		local canFuse = have >= Eco.FUSE_NEED and not maxed
+		act2(if maxed then "★★★ Máx" else string.format("✨ Fusionar %d/%d", math.min(have, Eco.FUSE_NEED), Eco.FUSE_NEED),
+			if canFuse then Color3.fromRGB(255, 110, 210) else Color3.fromRGB(55, 48, 90), 0.5, 56, 0.5, function()
+				if canFuse then act({ a = "fuse", id = pet.id }) end
+			end, if canFuse then nil else MUTED)
 	end
 end
 
@@ -1435,115 +1570,258 @@ do
 	l.Padding = UDim.new(0, 10)
 	l.Parent = upPanel.body
 end
+-- Mejoras al estilo del Índice: lista a la izquierda y ficha grande de la elegida a la derecha
+local UiArt = require(ReplicatedStorage.Shared.UiArt)
+local UP_ART: { [string]: { img: string, col: Color3 } } = {
+	power = { img = UiArt.target, col = Color3.fromRGB(90, 200, 255) },
+	damage = { img = UiArt.boom, col = Color3.fromRGB(255, 110, 90) },
+	reload = { img = UiArt.bolt, col = Color3.fromRGB(255, 210, 80) },
+	luck = { img = UiArt.dice, col = Color3.fromRGB(90, 220, 130) },
+	speed = { img = UiArt.shoe, col = Color3.fromRGB(80, 220, 220) },
+	bag = { img = UiArt.bag, col = Color3.fromRGB(240, 150, 70) },
+	land = { img = UiArt.target, col = Color3.fromRGB(255, 130, 200) },
+	dome = { img = UiArt.dome, col = Color3.fromRGB(170, 120, 255) },
+}
+local upSelected = "power"
+local upDetail: Frame? = nil
+local function upInfo(id: string): any
+	if id == "dome" then
+		local nextDome = Eco.DOME[state.dome + 1]
+		local cur = Eco.DOME[state.dome]
+		return {
+			id = "dome", name = "Corral", desc = "Más grande: caben más mascotas y tienes más incubadoras.",
+			lvl = state.dome, max = #Eco.DOME,
+			now = string.format("%d espacios", state.slots),
+			nxt = if nextDome then string.format("%d espacios", state.slots - cur.slots + nextDome.slots) else nil,
+			cost = if nextDome then nextDome.cost else nil,
+		}
+	end
+	for _, u in Eco.UPGRADES do
+		if u.id == id then
+			local lvl = state.up[u.id] or 0
+			local now, nxt
+			if u.id == "power" then
+				now, nxt = Eco.range(lvl) .. " m", Eco.range(lvl + 1) .. " m"
+			elseif u.id == "damage" then
+				now, nxt = string.format("x%.2f", Eco.damage(lvl)), string.format("x%.2f", Eco.damage(lvl + 1))
+			elseif u.id == "luck" then
+				now, nxt = string.format("x%.1f", Eco.luck(lvl)), string.format("x%.1f", Eco.luck(lvl + 1))
+			elseif u.id == "bag" then
+				now, nxt = Eco.bagSize(lvl) .. " objetos", Eco.bagSize(lvl + 1) .. " objetos"
+			elseif u.id == "speed" then
+				now, nxt = string.format("%.0f", Eco.walkSpeed(lvl)), string.format("%.0f", Eco.walkSpeed(lvl + 1))
+			elseif u.id == "land" then
+				now = string.format("%d m • %d meteoritos", Eco.fieldRadius(state.dome, lvl), Eco.maxMeteors(state.dome, lvl))
+				nxt = string.format("%d m • %d meteoritos", Eco.fieldRadius(state.dome, lvl + 1), Eco.maxMeteors(state.dome, lvl + 1))
+			else
+				now, nxt = string.format("%.2f s", Eco.cooldown(lvl)), string.format("%.2f s", Eco.cooldown(lvl + 1))
+			end
+			local maxed = lvl >= u.max
+			return { id = u.id, name = u.name, desc = u.desc, lvl = lvl, max = u.max, now = now, nxt = if maxed then nil else nxt,
+				cost = if maxed then nil else Eco.upgradeCost(u.id, lvl) }
+		end
+	end
+	return nil
+end
+local function pips(parent: Instance, lvl: number, maxLvl: number, col: Color3, h: number): Frame
+	local f = Instance.new("Frame")
+	f.BackgroundTransparency = 1
+	f.Size = UDim2.new(1, 0, 0, h)
+	f.Parent = parent
+	for k = 1, maxLvl do
+		local pp = Instance.new("Frame")
+		pp.Position = UDim2.new((k - 1) / maxLvl, 1, 0, 0)
+		pp.Size = UDim2.new(1 / maxLvl, -3, 1, 0)
+		pp.BackgroundColor3 = if k <= lvl then col else Color3.fromRGB(20, 18, 40)
+		pp.BorderSizePixel = 0
+		corner(pp, 3)
+		pp.Parent = f
+	end
+	return f
+end
 renderers.upgrades = function()
 	if not state then return end
 	local body = upPanel.body
+	upPanel.sub.Text = "Elige una mejora para ver qué te da"
+	-- ficha de la derecha (una vez)
+	if not upDetail then
+		body.Size = UDim2.new(1, -44 - 320, 1, -160)
+		local d = Instance.new("Frame")
+		d.Name = "Detail"
+		d.AnchorPoint = Vector2.new(1, 0)
+		d.Position = UDim2.new(1, -20, 0, 92)
+		d.Size = UDim2.new(0, 310, 1, -112)
+		d.BackgroundColor3 = BG2
+		corner(d, 18)
+		d.Parent = upPanel.frame
+		upDetail = d
+	end
+	local detail = upDetail :: Frame
 	for _, c in body:GetChildren() do
 		if c:IsA("Frame") then c:Destroy() end
 	end
-	upPanel.sub.Text = "Arma, suerte, velocidad, terreno y cúpula"
-	local ICONS: { [string]: { string | Color3 } } = {
-		Alcance = { "🎯", Color3.fromRGB(90, 200, 255) }, Potencia = { "💥", Color3.fromRGB(255, 110, 90) },
-		Recarga = { "⚡", Color3.fromRGB(255, 210, 80) }, Suerte = { "🍀", Color3.fromRGB(90, 220, 130) },
-		Velocidad = { "👟", Color3.fromRGB(80, 220, 220) }, Mochila = { "🎒", Color3.fromRGB(240, 150, 70) },
-		Corral = { "🏡", Color3.fromRGB(170, 120, 255) },
-	}
-	local function row(title: string, desc: string, levelText: string, cost: number?, onBuy: () -> (), lvl: number?, maxLvl: number?)
-		local ic = ICONS[title] or { "★", Color3.fromRGB(170, 140, 255) }
-		local col = ic[2] :: Color3
-		local f = Instance.new("Frame")
-		f.Size = UDim2.new(1, -8, 0, 84)
-		f.BackgroundColor3 = BG2
+	for _, c in detail:GetChildren() do
+		if not c:IsA("UICorner") then c:Destroy() end
+	end
+	local ids = {}
+	for _, u in Eco.UPGRADES do table.insert(ids, u.id) end
+	table.insert(ids, "dome")
+	local coins = coinsValue()
+	local have = if coins then coins.Value else 0
+	for i, id in ids do
+		local info = upInfo(id)
+		if not info then continue end
+		local art = UP_ART[id] or UP_ART.power
+		local sel = id == upSelected
+		local f = Instance.new("TextButton")
+		f.Text = ""
+		f.AutoButtonColor = false
+		f:SetAttribute("Polished", true) -- estilo propio (borde del color de la mejora)
+		f.LayoutOrder = i
+		f.Size = UDim2.new(1, -8, 0, 70)
+		f.BackgroundColor3 = if sel then art.col:Lerp(BG2, 0.7) else BG2
 		corner(f, 14)
+		local fs = Instance.new("UIStroke")
+		fs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		fs.Color = art.col
+		fs.Thickness = if sel then 3 else 1.5
+		fs.Transparency = if sel then 0 else 0.5
+		fs.Parent = f
 		f.Parent = body
-		local stripe = Instance.new("Frame")
-		stripe.Size = UDim2.new(0, 5, 1, -18)
-		stripe.Position = UDim2.fromOffset(0, 9)
-		stripe.BackgroundColor3 = col
-		stripe.BorderSizePixel = 0
-		corner(stripe, 3)
-		stripe.Parent = f
-		local tile = Instance.new("TextLabel")
-		tile.Position = UDim2.fromOffset(14, 14)
-		tile.Size = UDim2.fromOffset(56, 56)
-		tile.BackgroundColor3 = col:Lerp(Color3.new(0, 0, 0), 0.35)
-		tile.Text = ic[1] :: string
-		tile.TextSize = 30
-		tile.Font = Enum.Font.GothamBlack
-		corner(tile, 14)
-		local ts = Instance.new("UIStroke")
-		ts.Color = col
-		ts.Thickness = 2
-		ts.Parent = tile
-		local tg = Instance.new("UIGradient")
-		tg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170))
-		tg.Rotation = 90
-		tg.Parent = tile
-		tile.Parent = f
-		local t = label(f, title, 19, col:Lerp(Color3.new(1, 1, 1), 0.45), Enum.Font.FredokaOne)
-		t.Position = UDim2.fromOffset(82, 8)
-		t.Size = UDim2.new(1, -270, 0, 22)
-		local d = label(f, desc, 13, MUTED)
-		d.Position = UDim2.fromOffset(82, 31)
-		d.Size = UDim2.new(1, -270, 0, 16)
-		local lv = label(f, levelText, 13, GOLD)
-		lv.Position = UDim2.fromOffset(82, 49)
-		lv.Size = UDim2.new(1, -270, 0, 16)
-		if lvl and maxLvl and maxLvl > 0 then
-			local pips = Instance.new("Frame")
-			pips.Position = UDim2.fromOffset(82, 68)
-			pips.Size = UDim2.new(1, -270, 0, 6)
-			pips.BackgroundTransparency = 1
-			pips.Parent = f
-			for k = 1, maxLvl do
-				local pp = Instance.new("Frame")
-				pp.Position = UDim2.new((k - 1) / maxLvl, 1, 0, 0)
-				pp.Size = UDim2.new(1 / maxLvl, -3, 1, 0)
-				pp.BackgroundColor3 = if k <= lvl then col else Color3.fromRGB(20, 18, 40)
-				pp.BorderSizePixel = 0
-				corner(pp, 3)
-				pp.Parent = pips
-			end
+		local ic = Instance.new("ImageLabel")
+		ic.BackgroundTransparency = 1
+		ic.Image = art.img
+		ic.Position = UDim2.fromOffset(8, 5)
+		ic.Size = UDim2.fromOffset(60, 60)
+		ic.Parent = f
+		local t = label(f, info.name, 19, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		t.Position = UDim2.fromOffset(76, 8)
+		t.Size = UDim2.new(1, -200, 0, 24)
+		local lv = label(f, string.format("Nivel %d / %d", info.lvl, info.max), 13, art.col:Lerp(Color3.new(1, 1, 1), 0.4), Enum.Font.FredokaOne)
+		lv.Position = UDim2.fromOffset(76, 32)
+		lv.Size = UDim2.new(1, -200, 0, 16)
+		local p = pips(f, info.lvl, info.max, art.col, 7)
+		p.Position = UDim2.fromOffset(76, 52)
+		p.Size = UDim2.new(1, -200, 0, 7)
+		local price = label(f, if info.cost then "★ " .. Eco.format(info.cost) else "MÁX", 17, if info.cost and have >= info.cost then GOLD elseif info.cost then MUTED else GREEN, Enum.Font.FredokaOne)
+		price.AnchorPoint = Vector2.new(1, 0.5)
+		price.Position = UDim2.new(1, -14, 0.5, 0)
+		price.Size = UDim2.fromOffset(110, 30)
+		price.TextXAlignment = Enum.TextXAlignment.Right
+		if info.cost and have >= info.cost then
+			local up = label(f, "▲", 14, GREEN, Enum.Font.FredokaOne)
+			up.AnchorPoint = Vector2.new(1, 0)
+			up.Position = UDim2.new(1, -12, 0, 6)
+			up.Size = UDim2.fromOffset(20, 16)
 		end
-		local coins = coinsValue()
-		local can = cost ~= nil and coins ~= nil and coins.Value >= cost
-		local b = button(f, if cost then "★ " .. Eco.format(cost) else "Máximo", if can then GOLD else BG, if can then nil else MUTED)
-		b.AnchorPoint = Vector2.new(1, 0.5)
-		b.Position = UDim2.new(1, -12, 0.5, 0)
-		b.Size = UDim2.fromOffset(160, 50)
-		b.TextSize = 17
-		b.Activated:Connect(onBuy)
+		f.Activated:Connect(function()
+			upSelected = id
+			renderers.upgrades()
+		end)
 	end
-	for _, u in Eco.UPGRADES do
-		local lvl = state.up[u.id] or 0
-		local now, nxt
-		if u.id == "power" then
-			now, nxt = Eco.range(lvl) .. " m", Eco.range(lvl + 1) .. " m"
-		elseif u.id == "damage" then
-			now, nxt = string.format("%.2f", Eco.damage(lvl)), string.format("%.2f", Eco.damage(lvl + 1))
-		elseif u.id == "luck" then
-			now, nxt = string.format("x%.1f", Eco.luck(lvl)), string.format("x%.1f", Eco.luck(lvl + 1))
-		elseif u.id == "bag" then
-			now, nxt = Eco.bagSize(lvl) .. " objetos", Eco.bagSize(lvl + 1) .. " objetos"
-		elseif u.id == "speed" then
-			now, nxt = string.format("%.0f", Eco.walkSpeed(lvl)), string.format("%.0f", Eco.walkSpeed(lvl + 1))
-		elseif u.id == "land" then
-			now = string.format("%d m, %d meteoritos", Eco.fieldRadius(state.dome, lvl), Eco.maxMeteors(state.dome, lvl))
-			nxt = string.format("%d m, %d", Eco.fieldRadius(state.dome, lvl + 1), Eco.maxMeteors(state.dome, lvl + 1))
+	-- ficha grande
+	local info = upInfo(upSelected)
+	if not info then return end
+	local art = UP_ART[upSelected] or UP_ART.power
+	local stage = Instance.new("Frame")
+	stage.Position = UDim2.fromOffset(10, 10)
+	stage.Size = UDim2.new(1, -20, 0, 170)
+	stage.BackgroundColor3 = Color3.fromRGB(14, 12, 34)
+	corner(stage, 14)
+	stage.ClipsDescendants = true
+	stage.Parent = detail
+	local sg = Instance.new("UIGradient")
+	sg.Color = ColorSequence.new(art.col:Lerp(Color3.new(0, 0, 0), 0.45), Color3.fromRGB(14, 12, 34))
+	sg.Rotation = 90
+	sg.Parent = stage
+	local glow = Instance.new("ImageLabel")
+	glow.BackgroundTransparency = 1
+	glow.Image = UiArt.glow
+	glow.ImageColor3 = art.col
+	glow.ImageTransparency = 0.2
+	glow.AnchorPoint = Vector2.new(0.5, 0.5)
+	glow.Position = UDim2.fromScale(0.5, 0.5)
+	glow.Size = UDim2.fromOffset(220, 220)
+	glow.Parent = stage
+	local rays = Instance.new("ImageLabel")
+	rays.BackgroundTransparency = 1
+	rays.Image = UiArt.rays
+	rays.ImageColor3 = art.col
+	rays.ImageTransparency = 0.6
+	rays.AnchorPoint = Vector2.new(0.5, 0.5)
+	rays.Position = UDim2.fromScale(0.5, 0.5)
+	rays.Size = UDim2.fromOffset(260, 260)
+	rays.Parent = stage
+	TweenService:Create(rays, TweenInfo.new(18, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 }):Play()
+	local big = Instance.new("ImageLabel")
+	big.BackgroundTransparency = 1
+	big.Image = art.img
+	big.AnchorPoint = Vector2.new(0.5, 0.5)
+	big.Position = UDim2.fromScale(0.5, 0.5)
+	big.Size = UDim2.fromOffset(140, 140)
+	big.Parent = stage
+	TweenService:Create(big, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Rotation = 6, Size = UDim2.fromOffset(150, 150) }):Play()
+	local nm = label(detail, info.name, 26, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	nm.Position = UDim2.fromOffset(16, 188)
+	nm.Size = UDim2.new(1, -32, 0, 30)
+	local lvBadge = label(detail, string.format("Nv %d/%d", info.lvl, info.max), 14, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+	lvBadge.BackgroundTransparency = 0
+	lvBadge.BackgroundColor3 = art.col:Lerp(Color3.new(0, 0, 0), 0.3)
+	lvBadge.AnchorPoint = Vector2.new(1, 0)
+	lvBadge.Position = UDim2.new(1, -16, 0, 192)
+	lvBadge.Size = UDim2.fromOffset(76, 24)
+	lvBadge.TextXAlignment = Enum.TextXAlignment.Center
+	corner(lvBadge, 12)
+	local ds = label(detail, info.desc, 13, MUTED)
+	ds.Position = UDim2.fromOffset(16, 220)
+	ds.Size = UDim2.new(1, -32, 0, 34)
+	ds.TextWrapped = true
+	ds.TextYAlignment = Enum.TextYAlignment.Top
+	local pp = pips(detail, info.lvl, info.max, art.col, 10)
+	pp.Position = UDim2.fromOffset(16, 258)
+	pp.Size = UDim2.new(1, -32, 0, 10)
+	-- ahora → siguiente
+	local cmp = Instance.new("Frame")
+	cmp.Position = UDim2.fromOffset(16, 280)
+	cmp.Size = UDim2.new(1, -32, 0, 70)
+	cmp.BackgroundColor3 = Color3.fromRGB(18, 15, 40)
+	corner(cmp, 12)
+	cmp.Parent = detail
+	local function stat(x: number, head: string, val: string, col: Color3)
+		local h = label(cmp, head, 11, MUTED, Enum.Font.GothamBold)
+		h.Position = UDim2.new(x, 8, 0, 8)
+		h.Size = UDim2.new(0.5, -16, 0, 14)
+		h.TextXAlignment = Enum.TextXAlignment.Center
+		local v = label(cmp, val, 17, col, Enum.Font.FredokaOne)
+		v.Position = UDim2.new(x, 8, 0, 26)
+		v.Size = UDim2.new(0.5, -16, 0, 36)
+		v.TextXAlignment = Enum.TextXAlignment.Center
+		v.TextWrapped = true
+	end
+	stat(0, "AHORA", info.now, Color3.new(1, 1, 1))
+	stat(0.5, "SIGUIENTE", info.nxt or "—", if info.nxt then GREEN else MUTED)
+	local arrow = label(cmp, "➜", 20, art.col, Enum.Font.FredokaOne)
+	arrow.AnchorPoint = Vector2.new(0.5, 0.5)
+	arrow.Position = UDim2.new(0.5, 0, 0.6, 0)
+	arrow.Size = UDim2.fromOffset(24, 24)
+	arrow.TextXAlignment = Enum.TextXAlignment.Center
+	local can = info.cost ~= nil and have >= info.cost
+	local b = button(detail, if info.cost == nil then "¡Nivel máximo!" elseif can then "Mejorar  ★ " .. Eco.format(info.cost) else "★ " .. Eco.format(info.cost) .. "  (faltan " .. Eco.format(info.cost - have) .. ")",
+		if info.cost == nil then GREEN elseif can then GOLD else Color3.fromRGB(55, 48, 90), if can or info.cost == nil then nil else MUTED)
+	b.AnchorPoint = Vector2.new(0.5, 1)
+	b.Position = UDim2.new(0.5, 0, 1, -14)
+	b.Size = UDim2.new(1, -32, 0, 54)
+	b.TextSize = if can then 20 else 16
+	b.Activated:Connect(function()
+		if not can then return end
+		if upSelected == "dome" then
+			act({ a = "dome" })
 		else
-			now, nxt = string.format("%.2fs", Eco.cooldown(lvl)), string.format("%.2fs", Eco.cooldown(lvl + 1))
+			act({ a = "upgrade", id = upSelected })
 		end
-		local maxed = lvl >= u.max
-		row(u.name, u.desc, string.format("Nivel %d/%d   %s%s", lvl, u.max, now, if maxed then "" else "  →  " .. nxt),
-			if maxed then nil else Eco.upgradeCost(u.id, lvl),
-			function() act({ a = "upgrade", id = u.id }) end, lvl, u.max)
-	end
-	local nextDome = Eco.DOME[state.dome + 1]
-	local cur = Eco.DOME[state.dome]
-	row("Corral", "Más grande: caben más mascotas y más incubadoras",
-		string.format("Nivel %d/%d   %d espacios%s", state.dome, #Eco.DOME, state.slots,
-			if nextDome then string.format("  →  %d espacios", state.slots - cur.slots + nextDome.slots) else ""),
-		if nextDome then nextDome.cost else nil, function() act({ a = "dome" }) end, state.dome, #Eco.DOME)
+		-- golpecito al ícono
+		big.Size = UDim2.fromOffset(180, 180)
+	end)
 end
 
 -- ===== Regalos =====

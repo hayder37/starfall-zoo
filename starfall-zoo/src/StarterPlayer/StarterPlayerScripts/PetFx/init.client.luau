@@ -1281,6 +1281,7 @@ for i, r in Rarities.list do
 		local posed = prepare(info.key, 3, vf)
 		if posed then
 			aim(cam, posed, 1.7)
+			pose(posed, 0, math.pi + 0.55) -- pose quieta de 3/4; se anima al pasar el mouse
 		end
 
 		local nm = label(b, "???", 17, TEXT, Enum.Font.FredokaOne)
@@ -1403,10 +1404,11 @@ RunService.RenderStepped:Connect(function()
 	end
 	local t = os.clock()
 	-- solo se animan las tarjetas que están a la vista en la lista
-	local top, bottom = list.AbsolutePosition.Y - 170, list.AbsolutePosition.Y + list.AbsoluteSize.Y + 10
+	-- solo la tarjeta con el mouse encima se anima (cada visor que se mueve se redibuja entero)
+	local m = game:GetService("UserInputService"):GetMouseLocation()
 	for _, c in cards do
-		local y = c.button.AbsolutePosition.Y
-		if c.posed and y > top and y < bottom then
+		local bp, bs = c.button.AbsolutePosition, c.button.AbsoluteSize
+		if c.posed and m.X >= bp.X and m.X <= bp.X + bs.X and m.Y >= bp.Y and m.Y <= bp.Y + bs.Y then
 			pose(c.posed, t, math.pi + 0.55 + math.sin(t * 0.7 + c.posed.seed) * 0.35)
 		end
 	end

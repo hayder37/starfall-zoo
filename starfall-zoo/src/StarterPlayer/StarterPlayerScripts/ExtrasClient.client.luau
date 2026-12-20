@@ -159,11 +159,15 @@ local function petView(parent: Instance, key: string, size: number): ViewportFra
 end
 RunService.RenderStepped:Connect(function()
 	local t = os.clock()
+	local mouse = game:GetService("UserInputService"):GetMouseLocation()
 	for i = #spinners, 1, -1 do
 		local s = spinners[i]
+		local p, sz = s.vp.AbsolutePosition, s.vp.AbsoluteSize
+		-- los grandes siempre se mueven; los chiquitos solo con el mouse encima (ahorra FPS)
+		local live = sz.X >= 140 or (mouse.X >= p.X and mouse.X <= p.X + sz.X and mouse.Y >= p.Y and mouse.Y <= p.Y + sz.Y)
 		if not s.vp.Parent then
 			table.remove(spinners, i)
-		elseif s.vp.Visible and s.vp:FindFirstAncestorWhichIsA("ScreenGui") then
+		elseif live and s.vp.Visible and s.vp:FindFirstAncestorWhichIsA("ScreenGui") then
 			local root = CFrame.new(0, math.abs(math.sin((t + s.seed) * 2)) * 0.15, 0) * CFrame.Angles(0, math.sin((t + s.seed) * 0.8) * 0.6, 0)
 			for k, p in s.parts do
 				p.CFrame = root * s.base[k]
@@ -188,14 +192,14 @@ local function makePanel(name: string, titleText: string, accent: Color3, w: num
 	local f = Instance.new("Frame")
 	f.Name = name .. "Panel"
 	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.Position = UDim2.fromScale(0.5, 0.53)
-	f.Size = UDim2.new(0, w or 640, 0.76, 0)
+	f.Position = UDim2.fromScale(0.5, 0.52)
+	f.Size = UDim2.fromOffset(w or 900, h or 600)
 	f.BackgroundColor3 = Color3.new(1, 1, 1)
 	f.Visible = false
 	corner(f, 18)
 	stroke(f, accent, 3)
 	local size = Instance.new("UISizeConstraint")
-	size.MaxSize = Vector2.new(w or 640, h or 580)
+	size.MaxSize = Vector2.new(w or 900, h or 600)
 	size.MinSize = Vector2.new(320, 300)
 	size.Parent = f
 	local fg = Instance.new("UIGradient")
@@ -608,7 +612,7 @@ achBtn.Activated:Connect(function() openPanel("ach") end)
 -- ===================================================================
 -- RENACER
 -- ===================================================================
-local reb = makePanel("rebirth", "🌟 Renacer", Color3.fromRGB(160, 80, 240), 600, 560)
+local reb = makePanel("rebirth", "🌟 Renacer", Color3.fromRGB(160, 80, 240), 760, 600)
 local armedReb = 0
 reb.render = function()
 	clearBody(reb)
@@ -672,7 +676,7 @@ rebBtn.Activated:Connect(function() openPanel("rebirth") end)
 -- ===================================================================
 -- HUEVO DE EVENTO
 -- ===================================================================
-local evP = makePanel("event", "🎄 " .. Eco.EVENT.name, Eco.EVENT.color, 680, 560)
+local evP = makePanel("event", "🎄 " .. Eco.EVENT.name, Eco.EVENT.color, 900, 600)
 local function timeLeft(sec: number): string
 	sec = math.max(0, math.floor(sec))
 	local d = sec // 86400
@@ -747,7 +751,7 @@ end
 -- ===================================================================
 -- INTERCAMBIO
 -- ===================================================================
-local trade = makePanel("trade", "🤝 Intercambio", GOLD, 860, 600)
+local trade = makePanel("trade", "🤝 Intercambio", GOLD, 900, 600)
 trade.body.Visible = false
 local tradeState: any = nil
 local myOffer: { string } = {}

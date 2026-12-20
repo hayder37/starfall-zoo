@@ -73,8 +73,9 @@ local RAIL_COLORS = {
 	["Renacer"] = Color3.fromRGB(160, 80, 240),
 	["Evento"] = Color3.fromRGB(225, 50, 70),
 }
-local ORDER = { "Probabilidades", "Índice", "Mascotas", "Mejoras", "Misiones", "Regalos", "Semanal", "Ruleta", "Ir al centro", "Mercado", "Social", "Pases", "Logros", "Renacer", "Evento" }
-local RIGHT = { ["Misiones"] = true, ["Regalos"] = true, ["Semanal"] = true, ["Ruleta"] = true, ["Logros"] = true, ["Renacer"] = true, ["Evento"] = true }
+local ORDER = { "Mercado", "Mascotas", "Índice", "Mejoras", "Probabilidades", "Ir al centro", "Regalos", "Misiones", "Semanal", "Ruleta", "Logros", "Social", "Pases", "Renacer", "Evento" }
+local RIGHT = { ["Misiones"] = true, ["Regalos"] = true, ["Semanal"] = true, ["Ruleta"] = true, ["Logros"] = true }
+local BOTTOM = { ["Social"] = true, ["Pases"] = true, ["Renacer"] = true, ["Evento"] = true }
 local ICONS = {
 	["Probabilidades"] = "🎲", ["Índice"] = "📖", ["Mascotas"] = "🐾", ["Mejoras"] = "⚡",
 	["Regalos"] = "🎁", ["Ir al centro"] = "🏠", ["Mercado"] = "🥚", ["Misiones"] = "📜",
@@ -164,57 +165,49 @@ local function styleRail(b: TextButton)
 	end
 	local col = Color3.fromRGB(120, 100, 200)
 	local outline = darker(col, 0.3)
-	-- canto (abajo, más oscuro)
+	-- sin baldosa: un halo redondo translúcido detrás del ícono (separa del fondo sin parecer un botón)
 	local lip = Instance.new("Frame")
 	lip.Name = "Lip"
-	lip.Size = UDim2.fromScale(1, 1)
+	lip.AnchorPoint = Vector2.new(0.5, 0.5)
+	lip.Position = UDim2.fromScale(0.5, 0.4)
+	lip.Size = UDim2.fromScale(0.86, 0.86)
+	lip.BackgroundColor3 = Color3.fromRGB(14, 10, 34)
+	lip.BackgroundTransparency = 0.45
 	lip.BorderSizePixel = 0
 	lip.ZIndex = 1
-	corner(lip, UDim.new(0.24, 0))
+	corner(lip, UDim.new(1, 0))
 	local ls = Instance.new("UIStroke")
-	ls.Thickness = 3
+	ls.Thickness = 2.5
+	ls.Transparency = 0.25
 	ls.Color = outline
 	ls.Parent = lip
 	lip.Parent = b
-	-- cara (arriba, de color)
+	-- etiqueta: píldora de color con el nombre
 	local face = Instance.new("Frame")
 	face.Name = "Face"
-	face.Size = UDim2.new(1, 0, 1, -LIP)
+	face.AnchorPoint = Vector2.new(0.5, 1)
+	face.Position = UDim2.new(0.5, 0, 1, 2)
+	face.Size = UDim2.new(1.08, 0, 0.3, 0)
 	face.BorderSizePixel = 0
-	face.ZIndex = 2
+	face.ZIndex = 4
 	face.ClipsDescendants = true
-	corner(face, UDim.new(0.24, 0))
+	corner(face, UDim.new(1, 0))
 	local fg = Instance.new("UIGradient")
-	fg.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(235, 235, 240)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(175, 170, 195)),
-	})
+	fg.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 185, 205))
 	fg.Rotation = 90
 	fg.Parent = face
 	local fs = Instance.new("UIStroke")
-	fs.Thickness = 3
+	fs.Thickness = 2.5
 	fs.Color = outline
 	fs.Parent = face
 	face.Parent = b
-	-- brillo de arriba
-	local gloss = Instance.new("Frame")
-	gloss.Name = "Gloss"
-	gloss.BackgroundColor3 = Color3.new(1, 1, 1)
-	gloss.BackgroundTransparency = 0.72
-	gloss.BorderSizePixel = 0
-	gloss.Position = UDim2.new(0.08, 0, 0.05, 0)
-	gloss.Size = UDim2.new(0.84, 0, 0.3, 0)
-	gloss.ZIndex = 2
-	corner(gloss, UDim.new(0.5, 0))
-	gloss.Parent = face
-	-- destello que cruza
+	-- destello que cruza la etiqueta
 	local glintF = Instance.new("Frame")
 	glintF.Name = "Glint"
 	glintF.BackgroundColor3 = Color3.new(1, 1, 1)
 	glintF.BorderSizePixel = 0
 	glintF.Size = UDim2.fromScale(1, 1)
-	glintF.ZIndex = 3
+	glintF.ZIndex = 4
 	local glint = Instance.new("UIGradient")
 	glint.Rotation = 25
 	glint.Transparency = NumberSequence.new({
@@ -254,16 +247,16 @@ local function styleRail(b: TextButton)
 	icon.Name = "Icon"
 	icon.BackgroundTransparency = 1
 	icon.AnchorPoint = Vector2.new(0.5, 0.5)
-	icon.Position = UDim2.fromScale(0.5, 0.38)
-	icon.Size = UDim2.fromScale(0.82, 0.82)
-	icon.ZIndex = 4
+	icon.Position = UDim2.fromScale(0.5, 0.36)
+	icon.Size = UDim2.fromScale(0.95, 0.95)
+	icon.ZIndex = 3
 	icon.Parent = b
 	local cap = Instance.new("TextLabel")
 	cap.Name = "Caption"
 	cap.BackgroundTransparency = 1
 	cap.AnchorPoint = Vector2.new(0.5, 1)
-	cap.Position = UDim2.new(0.5, 0, 1, -LIP - 2)
-	cap.Size = UDim2.new(1, -4, 0.27, 0)
+	cap.Position = UDim2.new(0.5, 0, 1, 0)
+	cap.Size = UDim2.new(1.02, 0, 0.26, 0)
 	cap.TextScaled = true
 	cap.Font = Enum.Font.FredokaOne
 	cap.TextColor3 = Color3.new(1, 1, 1)
@@ -361,6 +354,9 @@ RunService.RenderStepped:Connect(function()
 		if since < 0.5 then
 			rot += math.sin(since * 40) * 16 * (1 - since / 0.5)
 		end
+		-- el halo late suave (cada uno a su ritmo)
+		local ls = r.lip:FindFirstChildOfClass("UIStroke")
+		if ls then ls.Transparency = 0.15 + 0.35 * (0.5 + 0.5 * math.sin(t * 2 + r.seed)) end
 		if alert then
 			-- cada 2,4 s da un saltito para llamar la atención
 			local ph = (t + r.seed) % 2.4
@@ -380,9 +376,8 @@ RunService.RenderStepped:Connect(function()
 		if alert then
 			r.rays.Rotation = (t * 40) % 360
 		end
-		local pressY = if r.press then LIP - 1 else 0
-		r.face.Position = UDim2.fromOffset(0, pressY)
-		r.icon.Position = UDim2.new(0.5, 0, 0.38, bob + pressY)
+		local pressY = if r.press then 4 else 0
+		r.icon.Position = UDim2.new(0.5, 0, 0.36, bob + pressY)
 		r.icon.Rotation = rot
 		-- destello: cruza cada ~5 s (cada baldosa a su ritmo)
 		local gp = (t * 0.2 + r.seed * 0.37) % 1
@@ -397,29 +392,32 @@ local function layout()
 		local ib = table.find(ORDER, railKey(b)) or 99
 		return ia < ib
 	end)
-	local tile = math.floor(92 * s)
-	local gap = math.floor(14 * s)
-	local left, right = {}, {}
+	local tile = math.floor(84 * s)
+	local gap = math.floor(22 * s)
+	-- repartidos: una columna a cada lado y los especiales en fila abajo a la derecha
+	local left, right, bottom = {}, {}, {}
 	for _, b in rails do
 		if b.Parent then
-			table.insert(if RIGHT[railKey(b)] then right else left, b)
+			local k = railKey(b)
+			table.insert(if BOTTOM[k] then bottom elseif RIGHT[k] then right else left, b)
 		end
 	end
 	local pos: { [TextButton]: UDim2 } = {}
-	local function place(list: { TextButton }, onRight: boolean)
-		local rows = math.ceil(#list / 2)
-		local total = rows * (tile + gap) - gap
+	local function column(list: { TextButton }, onRight: boolean)
+		local total = #list * (tile + gap) - gap
 		for i, b in list do
-			local col = (i - 1) % 2
-			local row = (i - 1) // 2
-			local y = -total / 2 + row * (tile + gap) + 30 * s
-			pos[b] = if onRight
-				then UDim2.new(1, -14 - tile - (1 - col) * (tile + gap), 0.5, y)
-				else UDim2.new(0, 14 + col * (tile + gap), 0.5, y)
+			local y = -total / 2 + (i - 1) * (tile + gap) + 20 * s
+			pos[b] = if onRight then UDim2.new(1, -22 - tile, 0.5, y) else UDim2.new(0, 22, 0.5, y)
 		end
 	end
-	place(left, false)
-	place(right, true)
+	column(left, false)
+	column(right, true)
+	for i, b in bottom do
+		local x = -22 - tile - (#bottom - i) * (tile + math.floor(14 * s))
+		-- en celular el botón de saltar está abajo a la derecha: la fila va más arriba
+		local lift = if game:GetService("UserInputService").TouchEnabled then 190 else 40
+		pos[b] = UDim2.new(1, x, 1, -tile - math.floor(lift * s))
+	end
 	for _, b in rails do
 		if b.Parent then
 			b.Position = pos[b] or b.Position
@@ -430,12 +428,10 @@ local function layout()
 			local r = railInfo[b]
 			if r then
 				r.face.BackgroundColor3 = col
-				r.lip.BackgroundColor3 = darker(col, 0.55)
-				local o = darker(col, 0.28)
-				for _, x in { r.face, r.lip } do
-					local st = x:FindFirstChildOfClass("UIStroke")
-					if st then st.Color = o end
-				end
+				local fst = r.face:FindFirstChildOfClass("UIStroke")
+				if fst then fst.Color = darker(col, 0.28) end
+				local lst = r.lip:FindFirstChildOfClass("UIStroke")
+				if lst then lst.Color = col:Lerp(Color3.new(1, 1, 1), 0.25) end
 				r.rays.ImageColor3 = col:Lerp(Color3.new(1, 1, 0.7), 0.5)
 			end
 			b.BackgroundColor3 = col
