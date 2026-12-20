@@ -100,6 +100,7 @@ end
 
 -- ===== Monedas (arriba a la izquierda) =====
 local coinPill = Instance.new("Frame")
+coinPill.Name = "CoinPill"
 coinPill.Position = UDim2.fromOffset(16, 58)
 coinPill.Size = UDim2.fromOffset(230, 58)
 coinPill.BackgroundColor3 = BG

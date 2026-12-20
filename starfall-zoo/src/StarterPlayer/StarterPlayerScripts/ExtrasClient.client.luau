@@ -315,15 +315,7 @@ local function openPanel(name: string)
 	end
 	openName = if wasOpen then nil else name
 	rerender()
-	local p = panels[name]
-	if p and p.frame.Visible then
-		local found = p.frame:FindFirstChild("Pop")
-		local sc = if found and found:IsA("UIScale") then found else Instance.new("UIScale")
-		sc.Name = "Pop"
-		sc.Scale = 0.9
-		sc.Parent = p.frame
-		TweenService:Create(sc, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	end
+	-- la animación de abrir (rebote + desenfoque) la hace UiStyle para todos los paneles
 end
 local function closeAll()
 	for _, p in panels do
