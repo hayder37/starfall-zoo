@@ -12,4 +12,11 @@ return {
 	target = aid(121241929286830), boom = aid(99140823460456), shoe = aid(112093080308020), bag = aid(106682417109137),
 	potionMoney = aid(86028119351516), potionLuck = aid(95672221782677),
 	eggRare = aid(118830055528698), eggEpic = aid(117992691653735), eggLegendary = aid(111552886721960), eggMythic = aid(86450084806271),
+	-- texturas de estilo juego (en gris: se tiñen con ImageColor3)
+	bevel = aid(84438205195225), bevelSmall = aid(92040083868886), ribbon = aid(71489842058306), tag = aid(80654739841798),
+	pedestal = aid(74311708378374), stripes = aid(76737554244124), burst = aid(112343730909840), porthole = aid(133614022721585),
+	portal = aid(115784809823729), snowflake = aid(90855502547082), ticket = aid(116767320272126),
+	badgeOk = aid(77765898349840), badgeNo = aid(119237248124448), pass = "rbxassetid://94899476794356",
+	crown = "rbxassetid://109088502356108",
+	starfield = aid(111342272451724),
 }

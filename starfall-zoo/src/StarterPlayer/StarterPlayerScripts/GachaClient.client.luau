@@ -278,6 +278,7 @@ local function play(spec: Spec)
 	local winW = math.min(980, vs.X - 40)
 	local dim = Instance.new("TextButton") -- bloquea los clics de atrás
 	dim.Text = ""
+	dim:SetAttribute("Polished", true) -- sin el brillo de botón (se veía una franja enorme arriba)
 	dim.AutoButtonColor = false
 	dim.Size = UDim2.fromScale(1, 1)
 	dim.BackgroundColor3 = Color3.fromRGB(6, 3, 18)
@@ -734,6 +735,13 @@ local function weeklyPop(n: any)
 	local parts = {}
 	if n.coins and n.coins > 0 then table.insert(parts, "+★" .. Eco.format(n.coins)) end
 	if n.egg then table.insert(parts, "Huevo " .. Rarities.byId[n.egg].name) end
+	local petM: Model? = nil
+	if type(n.pet) == "table" then
+		local e = Rarities.species(n.pet.sp or n.pet.r) :: any
+		local mut = n.pet.m and Eco.MUT_BY_ID[n.pet.m]
+		table.insert(parts, (if mut then mut.name .. " " else "") .. (if e then e.creature else "Mascota"))
+		petM = petModel(n.pet.sp or n.pet.r)
+	end
 	if type(n.potion) == "table" then
 		for k, c in n.potion do
 			local d = Eco.POTIONS[k]
@@ -749,10 +757,42 @@ local function weeklyPop(n: any)
 			color = col,
 			badge = if n.big then "¡GRAN PREMIO!" else "RACHA " .. n.day .. "/7",
 			big = n.big == true,
-			art = prize.art,
+			art = if petM then nil else prize.art,
 			icon = prize.icon,
+			model = petM,
 		},
 	} :: any)
+end
+
+-- premio directo (tienda, Pase Estelar, Supernova): muestra la mascota o el ícono con su fanfarria
+local function rewardPop(title: string, sub: string, col: Color3, badge: string, big: boolean, icon: string, petKey: string?, mut: string?)
+	local model = if petKey then petModel(petKey) else nil
+	local m = mut and Eco.MUT_BY_ID[mut]
+	table.insert(queue, {
+		title = "", titleColor = col, tiles = { { icon = icon, label = "", color = col } }, win = 1,
+		result = {
+			title = title,
+			sub = (if m then m.name .. " • " else "") .. sub,
+			color = if m then m.color else col,
+			badge = badge,
+			big = big,
+			icon = icon,
+			model = model,
+		},
+	} :: any)
+end
+local function prizeParts(n: any): { string }
+	local parts = {}
+	if n.coins and n.coins > 0 then table.insert(parts, "+★" .. Eco.format(n.coins)) end
+	if n.egg then table.insert(parts, "Huevo " .. Rarities.byId[n.egg].name) end
+	if type(n.potion) == "table" then
+		for k, c in n.potion do
+			local d = Eco.POTIONS[k]
+			if d then table.insert(parts, (if c > 1 then c .. "x " else "") .. d.name) end
+		end
+	end
+	if n.spins then table.insert(parts, "+" .. n.spins .. " giros") end
+	return parts
 end
 
 -- la rueda del panel terminó de girar: mostrar solo el premio
@@ -781,5 +821,24 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		end
 	elseif n.kind == "weekly" then
 		weeklyPop(n)
+	elseif n.kind == "nova" and type(n.got) == "table" then
+		for _, g in n.got do
+			local r = Rarities.byId[g.r]
+			local e = Rarities.species(g.sp) :: any
+			rewardPop(if e then e.creature else "¡Mascota!", (r and r.name or "") .. " • Huevo Supernova", r and r.color or GOLD,
+				"¡SUPERNOVA!", (r and r.tier or 0) >= 6, "🥚", g.sp, g.m)
+		end
+	elseif n.kind == "shopGot" and n.key == "starter" then
+		local parts = prizeParts(n)
+		rewardPop("¡Pack de Inicio!", table.concat(parts, "  •  "), GOLD, "¡GRACIAS!", true, "🎁", n.pet and n.pet.sp, n.pet and n.pet.m)
+	elseif n.kind == "seasonGot" and (n.pet or n.big) then
+		local e = n.pet and Rarities.species(n.pet.sp) :: any
+		rewardPop(if e then e.creature else "¡Premio!", "Pase Estelar • nivel " .. tostring(n.l), Color3.fromRGB(255, 200, 70),
+			if n.t == "pr" then "PREMIUM" else "GRATIS", true, n.icon or "⭐", n.pet and n.pet.sp, n.pet and n.pet.m)
+	elseif n.kind == "seasonAll" and type(n.pets) == "table" then
+		for _, pt in n.pets do
+			local e = Rarities.species(pt.sp) :: any
+			rewardPop(if e then e.creature else "¡Mascota!", "Pase Estelar", Color3.fromRGB(255, 200, 70), "¡NUEVA!", true, "⭐", pt.sp, pt.m)
+		end
 	end
 end)

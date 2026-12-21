@@ -13,6 +13,8 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local Rarities = require(ReplicatedStorage.Shared.Rarities)
 local Eco = require(ReplicatedStorage.Shared.Economy)
+local Kit = require(ReplicatedStorage.Shared.UiKit)
+local KArt = require(ReplicatedStorage.Shared.UiArt)
 local assets = ReplicatedStorage:WaitForChild("Assets")
 local stateRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("State") :: RemoteEvent
 
@@ -31,7 +33,7 @@ local TILE = Color3.fromRGB(38, 32, 72)
 local TEXT = Color3.fromRGB(240, 236, 255)
 local MUTED = Color3.fromRGB(175, 168, 215)
 local GOLD = Color3.fromRGB(255, 200, 80)
-local SLOT = 64
+local SLOT = 72
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "Inventory"
@@ -113,7 +115,6 @@ local function weaponModel(id: string): Model?
 	return if src then src:Clone() :: Model else nil
 end
 
-local spinning: { [ViewportFrame]: Model } = {}
 local function viewport(parent: Instance, model: Model?, zoom: number, angle: number): ViewportFrame
 	local vp = Instance.new("ViewportFrame")
 	vp.Size = UDim2.fromScale(1, 1)
@@ -136,17 +137,6 @@ local function viewport(parent: Instance, model: Model?, zoom: number, angle: nu
 	vp.Parent = parent
 	return vp
 end
-RunService.RenderStepped:Connect(function()
-	local t = os.clock()
-	for vp, m in spinning do
-		if not vp.Parent then
-			spinning[vp] = nil
-		else
-			m:PivotTo(CFrame.Angles(0, t * 2, 0))
-		end
-	end
-end)
-
 local function allTools(): { Tool }
 	local list = {}
 	local seen = {}
@@ -197,27 +187,40 @@ local function toggleTool(t: Tool)
 	end
 end
 
+-- bandeja de la barra
+local tray = Kit.bevel(gui, Color3.fromRGB(46, 38, 92))
+tray.Name = "HotbarTray"
+tray.AnchorPoint = Vector2.new(0.5, 1)
+tray.Position = UDim2.new(0.5, 0, 1, -6)
+tray.Size = UDim2.fromOffset(300, SLOT + 26)
+tray.ImageTransparency = 0.15
 local bar = Instance.new("Frame")
 bar.Name = "Hotbar"
 bar.AnchorPoint = Vector2.new(0.5, 1)
-bar.Position = UDim2.new(0.5, 0, 1, -10)
-bar.Size = UDim2.fromOffset(SLOT * 10 + 90, SLOT + 16)
+bar.Position = UDim2.new(0.5, 0, 1, -14)
+bar.Size = UDim2.fromOffset(SLOT * 10 + 120, SLOT + 30)
 bar.BackgroundTransparency = 1
 bar.Parent = gui
 local barList = Instance.new("UIListLayout")
 barList.FillDirection = Enum.FillDirection.Horizontal
 barList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 barList.VerticalAlignment = Enum.VerticalAlignment.Bottom
-barList.Padding = UDim.new(0, 6)
+barList.Padding = UDim.new(0, 8)
 barList.SortOrder = Enum.SortOrder.LayoutOrder
 barList.Parent = bar
+barList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	tray.Size = UDim2.fromOffset(barList.AbsoluteContentSize.X + 28, SLOT + 22)
+end)
 
-local nameTag = text(gui, "", 20, TEXT)
+local nameTag = Kit.ribbon(gui, "", Color3.fromRGB(120, 90, 220), 280, 44)
 nameTag.AnchorPoint = Vector2.new(0.5, 1)
-nameTag.Position = UDim2.new(0.5, 0, 1, -SLOT - 30)
-nameTag.Size = UDim2.fromOffset(400, 24)
+nameTag.Position = UDim2.new(0.5, 0, 1, -SLOT - 74)
 nameTag.Visible = false
-
+local nameLabel = nameTag:FindFirstChildOfClass("TextLabel") :: TextLabel
+local function setName(t: string, col: Color3)
+	nameLabel.Text = t
+	nameTag.ImageColor3 = col
+end
 local bagPanel: Frame
 local openBag: (boolean) -> ()
 local hotbarTools: { Tool } = {}
@@ -256,72 +259,137 @@ local function rebuildBar()
 		hotbarTools[i] = t
 		local color, model, zoom = itemInfo(t)
 		local on = t == cur
-		local f = Instance.new("Frame")
-		f.Size = if on then UDim2.fromOffset(SLOT + 8, SLOT + 8) else UDim2.fromOffset(SLOT, SLOT)
-		f.BackgroundColor3 = color:Lerp(TILE, 0.72)
-		f.LayoutOrder = i
-		f:SetAttribute("Polished", true)
-		corner(f, 12)
-		gradient(f, Color3.fromRGB(150, 145, 175))
-		stroke(f, if on then Color3.new(1, 1, 1) else color, if on then 3 else 2)
-		f.Parent = bar
-		local vp = viewport(f, model, zoom, -0.6)
-		if on and model then
-			spinning[vp] = model
+		local weapon = isWeapon(t)
+		local tier = if weapon then (((Eco.WEAPON_BY_ID[(t:GetAttribute("Weapon") :: string?) or "scrap"] :: any) or {}).index or 1) else toolTier(t)
+		local size = if weapon then SLOT + 10 else SLOT
+		-- hueco fijo; la tarjeta de adentro sube cuando está equipada
+		local holder = Instance.new("Frame")
+		holder.BackgroundTransparency = 1
+		holder.Size = UDim2.fromOffset(size, size + 12)
+		holder.LayoutOrder = i
+		holder.Parent = bar
+		if on or tier >= 5 then
+			local rays = Instance.new("ImageLabel")
+			rays.BackgroundTransparency = 1
+			rays.Image = KArt.rays
+			rays.ImageColor3 = if on then Color3.fromRGB(255, 235, 140) else color
+			rays.ImageTransparency = if on then 0.15 else 0.45
+			rays.AnchorPoint = Vector2.new(0.5, 0.5)
+			rays.Position = UDim2.new(0.5, 0, 1, -size / 2 - (if on then 12 else 0))
+			rays.Size = UDim2.fromOffset(size * 1.7, size * 1.7)
+			rays.Parent = holder
+			TweenService:Create(rays, TweenInfo.new(if on then 5 else 9, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 }):Play()
 		end
-		local key = text(f, tostring(i), 13, MUTED)
-		key.Position = UDim2.fromOffset(5, 2)
-		key.Size = UDim2.fromOffset(14, 14)
-		key.TextXAlignment = Enum.TextXAlignment.Left
+		local card = Kit.bevel(holder, if on then Color3.fromRGB(255, 210, 90) else color:Lerp(Color3.fromRGB(70, 60, 120), 0.35), true)
+		card.AnchorPoint = Vector2.new(0.5, 1)
+		card.Position = UDim2.new(0.5, 0, 1, if on then -12 else 0)
+		card.Size = UDim2.fromOffset(size, size)
+		local inner = Instance.new("Frame")
+		inner.BackgroundColor3 = color:Lerp(Color3.fromRGB(20, 15, 45), 0.55)
+		inner.Position = UDim2.fromOffset(6, 6)
+		inner.Size = UDim2.new(1, -12, 1, -16)
+		corner(inner, 9)
+		inner.Parent = card
+		Kit.starfield(inner, 0.5)
+		local vpHold = Instance.new("Frame")
+		vpHold.BackgroundTransparency = 1
+		vpHold.Size = UDim2.fromScale(1, 1)
+		vpHold.Parent = inner
+		viewport(vpHold, model, zoom, if weapon then math.pi / 2 + 0.35 else -0.6)
+		if on then Kit.sway(vpHold, 7, 0.8) end
+		-- número de tecla
+		local kb = Instance.new("Frame")
+		kb.BackgroundColor3 = Color3.fromRGB(28, 20, 55)
+		kb.Position = UDim2.fromOffset(-4, -4)
+		kb.Size = UDim2.fromOffset(22, 22)
+		corner(kb, 11)
+		stroke(kb, Color3.new(1, 1, 1), 2)
+		kb.ZIndex = 4
+		kb.Parent = card
+		local key = Kit.text(kb, tostring(i), 13, Color3.new(1, 1, 1), 0)
+		key.Size = UDim2.fromScale(1, 1)
+		key.ZIndex = 5
 		local count = (t:GetAttribute("Count") :: number?) or 1
 		if count > 1 then
-			local c = text(f, "x" .. count, 15, GOLD)
+			local c = Kit.burst(card, "x" .. count, Color3.fromRGB(255, 190, 40), 34)
 			c.AnchorPoint = Vector2.new(1, 1)
-			c.Position = UDim2.new(1, -4, 1, -2)
-			c.Size = UDim2.fromOffset(40, 16)
-			c.TextXAlignment = Enum.TextXAlignment.Right
+			c.Position = UDim2.new(1, 10, 1, 6)
+			c.ZIndex = 5
+		end
+		if weapon then
+			local lv = Kit.burst(card, "NV" .. tier, color, 32)
+			lv.Position = UDim2.new(1, -24, 0, -10)
+			lv.ZIndex = 5
 		end
 		local btn = Instance.new("TextButton")
 		btn.Size = UDim2.fromScale(1, 1)
 		btn.BackgroundTransparency = 1
 		btn.Text = ""
-		btn.ZIndex = 3
-		btn.Parent = f
+		btn.ZIndex = 6
+		btn:SetAttribute("Polished", true)
+		btn.Parent = card
 		btn.Activated:Connect(function()
 			toggleTool(t)
 		end)
 		btn.MouseEnter:Connect(function()
-			nameTag.Text = displayName(t) .. (if count > 1 then "  x" .. count else "")
-			nameTag.TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.35)
+			if not on then card.Position = UDim2.new(0.5, 0, 1, -6) end
+			setName(displayName(t) .. (if count > 1 then "  x" .. count else ""), color)
 			nameTag.Visible = true
 		end)
 		btn.MouseLeave:Connect(function()
+			if not on then card.Position = UDim2.new(0.5, 0, 1, 0) end
 			local e = equipped()
 			nameTag.Visible = e ~= nil
-			if e then nameTag.Text = displayName(e) end
+			if e then setName(displayName(e), (itemInfo(e))) end
 		end)
 	end
+	-- mochila: botón con dibujo y barra de espacio
 	local used, cap = (state and state.bag) or 0, (state and state.bagCap) or 8
 	local full = used >= cap
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.fromOffset(78, SLOT)
-	b.LayoutOrder = 100
-	b.BackgroundColor3 = if full then Color3.fromRGB(200, 70, 90) else Color3.fromRGB(240, 150, 70)
-	b.Font = Enum.Font.FredokaOne
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.TextSize = 15
-	b.Text = "🎒\n" .. used .. "/" .. cap
-	b.TextWrapped = true
-	corner(b, 12)
-	gradient(b, Color3.fromRGB(190, 185, 200))
-	stroke(b, Color3.new(1, 1, 1), 2).Transparency = 0.5
-	b.Parent = bar
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency = 1
+	holder.Size = UDim2.fromOffset(SLOT + 14, SLOT + 12)
+	holder.LayoutOrder = 100
+	holder.Parent = bar
+	local b = Kit.button(holder, "", if full then Color3.fromRGB(230, 70, 90) else Color3.fromRGB(255, 160, 60), 14)
+	b.AnchorPoint = Vector2.new(0.5, 1)
+	b.Position = UDim2.new(0.5, 0, 1, 0)
+	b.Size = UDim2.fromOffset(SLOT + 14, SLOT)
+	local bi = Instance.new("ImageLabel")
+	bi.BackgroundTransparency = 1
+	bi.Image = KArt.bag
+	bi.AnchorPoint = Vector2.new(0.5, 0)
+	bi.Position = UDim2.new(0.5, 0, 0, -10)
+	bi.Size = UDim2.fromOffset(50, 50)
+	bi.ZIndex = 3
+	bi.Parent = b
+	if full then Kit.sway(bi, 10, 0.25) end
+	local track = Instance.new("Frame")
+	track.BackgroundColor3 = Color3.fromRGB(40, 20, 30)
+	track.Position = UDim2.new(0, 10, 1, -24)
+	track.Size = UDim2.new(1, -20, 0, 14)
+	corner(track, 7)
+	track.ZIndex = 3
+	track.Parent = b
+	local fill = Instance.new("Frame")
+	fill.BackgroundColor3 = if full then Color3.fromRGB(255, 90, 110) else Color3.fromRGB(110, 235, 130)
+	fill.Size = UDim2.fromScale(math.clamp(used / math.max(cap, 1), 0.06, 1), 1)
+	corner(fill, 7)
+	fill.ZIndex = 3
+	fill.Parent = track
+	local bt = Kit.text(track, used .. "/" .. cap, 13, Color3.new(1, 1, 1), 1.5)
+	bt.Size = UDim2.fromScale(1, 1)
+	bt.ZIndex = 4
+	if full then
+		local fb = Kit.burst(holder, "¡LLENA!", Color3.fromRGB(255, 60, 90), 44)
+		fb.Position = UDim2.new(1, -26, 0, -18)
+		fb.ZIndex = 6
+		Kit.sway(fb, 10, 0.4)
+	end
 	local e = equipped()
 	nameTag.Visible = e ~= nil
 	if e then
-		nameTag.Text = displayName(e)
-		local color = itemInfo(e)
-		nameTag.TextColor3 = color:Lerp(Color3.new(1, 1, 1), 0.35)
+		setName(displayName(e), (itemInfo(e)))
 	end
 	b.Activated:Connect(function()
 		openBag(not bagPanel.Visible)
@@ -331,41 +399,49 @@ end
 bagPanel = Instance.new("Frame") :: Frame
 bagPanel.Name = "BagPanel"
 bagPanel.AnchorPoint = Vector2.new(0.5, 1)
-bagPanel.Position = UDim2.new(0.5, 0, 1, -SLOT - 40)
-bagPanel.Size = UDim2.fromOffset(560, 360)
-bagPanel.BackgroundColor3 = Color3.new(1, 1, 1)
+bagPanel.Position = UDim2.new(0.5, 0, 1, -SLOT - 60)
+bagPanel.Size = UDim2.fromOffset(600, 390)
+bagPanel.BackgroundColor3 = Color3.fromRGB(28, 22, 56)
 bagPanel.Visible = false
-corner(bagPanel, 18)
-do
-	local g = Instance.new("UIGradient")
-	g.Color = ColorSequence.new(Color3.fromRGB(48, 40, 100), Color3.fromRGB(18, 15, 40))
-	g.Rotation = 90
-	g.Parent = bagPanel
-end
-stroke(bagPanel, Color3.fromRGB(240, 150, 70), 3)
+corner(bagPanel, 20)
+stroke(bagPanel, Color3.fromRGB(255, 160, 60), 4)
 bagPanel.Parent = gui
-local bagTitle = text(bagPanel, "Mochila", 24, Color3.new(1, 1, 1))
-bagTitle.Position = UDim2.fromOffset(20, 10)
-bagTitle.Size = UDim2.new(1, -40, 0, 30)
+Kit.starfield(bagPanel, 0.55)
+local bagHead = Kit.bevel(bagPanel, Color3.fromRGB(255, 150, 50))
+bagHead.Position = UDim2.fromOffset(8, 8)
+bagHead.Size = UDim2.new(1, -16, 0, 66)
+local bagIcon = Instance.new("ImageLabel")
+bagIcon.BackgroundTransparency = 1
+bagIcon.Image = KArt.bag
+bagIcon.Position = UDim2.fromOffset(10, -14)
+bagIcon.Size = UDim2.fromOffset(78, 78)
+bagIcon.Parent = bagHead
+Kit.sway(bagIcon, 6, 1.1)
+local bagTitle = Kit.text(bagHead, "MOCHILA", 28, Color3.new(1, 1, 1), 3)
+bagTitle.Position = UDim2.fromOffset(94, 4)
+bagTitle.Size = UDim2.fromOffset(300, 32)
 bagTitle.TextXAlignment = Enum.TextXAlignment.Left
-local bagSub = text(bagPanel, "", 14, MUTED)
-bagSub.Position = UDim2.fromOffset(20, 40)
-bagSub.Size = UDim2.new(1, -40, 0, 18)
+local bagSub = Kit.text(bagHead, "", 14, Color3.fromRGB(255, 240, 220), 1.5)
+bagSub.Position = UDim2.fromOffset(96, 36)
+bagSub.Size = UDim2.new(1, -150, 0, 18)
 bagSub.TextXAlignment = Enum.TextXAlignment.Left
-local capBack = Instance.new("Frame")
-capBack.Position = UDim2.fromOffset(20, 64)
-capBack.Size = UDim2.new(1, -40, 0, 10)
-capBack.BackgroundColor3 = Color3.fromRGB(14, 12, 30)
-corner(capBack, 5)
-capBack.Parent = bagPanel
-local capFill = Instance.new("Frame")
+bagSub.TextScaled = true
+do
+	local c = Instance.new("UITextSizeConstraint")
+	c.MaxTextSize = 14
+	c.Parent = bagSub
+end
+local capBack = Kit.bevel(bagPanel, Color3.fromRGB(45, 30, 70), true)
+capBack.Position = UDim2.fromOffset(16, 82)
+capBack.Size = UDim2.new(1, -32, 0, 26)
+local capFill = Kit.bevel(capBack, Color3.fromRGB(110, 235, 130), true)
 capFill.Size = UDim2.fromScale(0, 1)
-capFill.BackgroundColor3 = Color3.fromRGB(240, 150, 70)
-corner(capFill, 5)
-capFill.Parent = capBack
+local capText = Kit.text(capBack, "", 15, Color3.new(1, 1, 1), 2)
+capText.Size = UDim2.new(1, 0, 1, -4)
+capText.ZIndex = 3
 local grid = Instance.new("ScrollingFrame")
-grid.Position = UDim2.fromOffset(16, 84)
-grid.Size = UDim2.new(1, -32, 1, -96)
+grid.Position = UDim2.fromOffset(16, 118)
+grid.Size = UDim2.new(1, -32, 1, -130)
 grid.BackgroundTransparency = 1
 grid.BorderSizePixel = 0
 grid.ScrollBarThickness = 5
@@ -373,21 +449,18 @@ grid.AutomaticCanvasSize = Enum.AutomaticSize.Y
 grid.CanvasSize = UDim2.new()
 grid.Parent = bagPanel
 local gl = Instance.new("UIGridLayout")
-gl.CellSize = UDim2.fromOffset(58, 58)
-gl.CellPadding = UDim2.fromOffset(7, 7)
+gl.CellSize = UDim2.fromOffset(72, 72)
+gl.CellPadding = UDim2.fromOffset(8, 8)
 gl.SortOrder = Enum.SortOrder.LayoutOrder
 gl.Parent = grid
-local closeB = Instance.new("TextButton")
+local gp = Instance.new("UIPadding")
+gp.PaddingTop = UDim.new(0, 8)
+gp.PaddingLeft = UDim.new(0, 4)
+gp.Parent = grid
+local closeB = Kit.button(bagPanel, "X", Color3.fromRGB(235, 70, 95), 20)
 closeB.AnchorPoint = Vector2.new(1, 0)
-closeB.Position = UDim2.new(1, -14, 0, 12)
-closeB.Size = UDim2.fromOffset(36, 36)
-closeB.BackgroundColor3 = Color3.fromRGB(235, 70, 95)
-closeB.Font = Enum.Font.FredokaOne
-closeB.Text = "X"
-closeB.TextColor3 = Color3.new(1, 1, 1)
-closeB.TextSize = 18
-corner(closeB, 18)
-closeB.Parent = bagPanel
+closeB.Position = UDim2.new(1, -18, 0, 16)
+closeB.Size = UDim2.fromOffset(48, 48)
 closeB.Activated:Connect(function()
 	openBag(false)
 end)
@@ -398,7 +471,7 @@ local function rebuildBag()
 	end
 	local items = {}
 	for _, pet in (state and state.pets) or {} do
-		if not pet.placed and not pet.hatching then
+		if not pet.placed and not pet.hatching and not pet.eq then
 			table.insert(items, pet)
 		end
 	end
@@ -411,48 +484,80 @@ local function rebuildBag()
 	local lvl = (state and state.up and state.up.bag) or 0
 	local nextCap = Eco.bagSize(lvl + 1)
 	local maxCap = Eco.BAG[#Eco.BAG]
-	bagSub.Text = string.format("%d de %d espacios usados  •  %s", #items, cap,
-		if nextCap > cap then string.format("la mejora Mochila (nv.%d) abre %d más", lvl + 1, nextCap - cap) else "mochila al máximo")
-	TweenService:Create(capFill, TweenInfo.new(0.3), { Size = UDim2.fromScale(math.clamp(#items / cap, 0, 1), 1) }):Play()
-	capFill.BackgroundColor3 = if #items >= cap then Color3.fromRGB(235, 70, 95) else Color3.fromRGB(240, 150, 70)
+	bagSub.Text = if nextCap > cap then string.format("Mejora la Mochila (nv.%d) para abrir %d espacios más", lvl + 1, nextCap - cap) else "¡Mochila al máximo!"
+	local full = #items >= cap
+	capText.Text = string.format("%d / %d espacios", #items, cap)
+	TweenService:Create(capFill, TweenInfo.new(0.3), { Size = UDim2.fromScale(math.clamp(#items / cap, 0.05, 1), 1) }):Play()
+	capFill.ImageColor3 = if full then Color3.fromRGB(255, 80, 100) elseif #items / cap > 0.7 then Color3.fromRGB(255, 190, 60) else Color3.fromRGB(110, 235, 130)
 	local shown = math.min(maxCap, math.max(cap, nextCap))
 	for i = 1, shown do
 		local pet = items[i]
 		local f = Instance.new("Frame")
 		f.LayoutOrder = i
-		f.BackgroundColor3 = TILE
-		f:SetAttribute("Polished", true)
-		corner(f, 10)
+		f.BackgroundTransparency = 1
 		f.Parent = grid
 		if i > cap then
-			f.BackgroundColor3 = Color3.fromRGB(16, 14, 30)
-			stroke(f, Color3.fromRGB(70, 60, 110), 1.5)
-			local lock = text(f, "🔒", 20, MUTED)
-			lock.Size = UDim2.fromScale(1, 1)
-			lock.TextTransparency = 0.4
+			local t = Kit.bevel(f, Color3.fromRGB(40, 34, 70), true)
+			t.Size = UDim2.fromScale(1, 1)
+			t.ImageTransparency = 0.3
+			local lock = Kit.text(f, "🔒", 22, Color3.new(1, 1, 1), 0)
+			lock.Size = UDim2.new(1, 0, 1, -6)
+			lock.TextTransparency = 0.3
 		elseif pet then
 			local r = Rarities.byId[pet.r] or Rarities.list[1]
-			f.BackgroundColor3 = r.color:Lerp(TILE, 0.7)
-			gradient(f, Color3.fromRGB(150, 145, 175))
-			stroke(f, r.color, 2)
-			viewport(f, if pet.egg then eggModel(pet.r) else petModel(pet.sp or pet.r, pet.r), if pet.egg then 0.95 else 0.8, -0.6)
+			local mut = pet.m and Eco.MUT_BY_ID[pet.m]
+			if r.tier >= 5 or mut then
+				local rays = Instance.new("ImageLabel")
+				rays.BackgroundTransparency = 1
+				rays.Image = KArt.rays
+				rays.ImageColor3 = if mut then mut.color else r.color
+				rays.ImageTransparency = 0.35
+				rays.AnchorPoint = Vector2.new(0.5, 0.5)
+				rays.Position = UDim2.fromScale(0.5, 0.5)
+				rays.Size = UDim2.fromScale(1.5, 1.5)
+				rays.Parent = f
+				TweenService:Create(rays, TweenInfo.new(8, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 }):Play()
+			end
+			local t = Kit.bevel(f, r.color, true)
+			t.Size = UDim2.fromScale(1, 1)
+			local inner = Instance.new("Frame")
+			inner.BackgroundColor3 = r.color:Lerp(Color3.fromRGB(20, 15, 45), 0.55)
+			inner.Position = UDim2.fromOffset(5, 5)
+			inner.Size = UDim2.new(1, -10, 1, -14)
+			corner(inner, 8)
+			inner.Parent = t
+			viewport(inner, if pet.egg then eggModel(pet.r) else petModel(pet.sp or pet.r, pet.r), if pet.egg then 0.95 else 0.8, -0.6)
+			if mut then
+				local ms = Instance.new("UIStroke")
+				ms.Thickness = 3
+				ms.Color = Color3.new(1, 1, 1)
+				ms.Parent = inner
+				if mut.rainbow then Kit.rainbow(ms, 2) else ms.Color = mut.color end
+			end
+			if (pet.lv or 1) > 1 then
+				local st = Kit.text(f, string.rep("★", pet.lv), 12, Color3.fromRGB(255, 220, 80), 1.5)
+				st.Position = UDim2.new(0, 0, 1, -18)
+				st.Size = UDim2.new(1, 0, 0, 14)
+			end
 			local btn = Instance.new("TextButton")
 			btn.Size = UDim2.fromScale(1, 1)
 			btn.BackgroundTransparency = 1
 			btn.Text = ""
 			btn.ZIndex = 3
+			btn:SetAttribute("Polished", true)
 			btn.Parent = f
 			btn.Activated:Connect(function()
-				for _, t in allTools() do
-					if t:GetAttribute("Rarity") == pet.r and (t:GetAttribute("ItemKind") == "egg") == (pet.egg == true) then
-						toggleTool(t)
+				for _, tl in allTools() do
+					if tl:GetAttribute("Rarity") == pet.r and (tl:GetAttribute("ItemKind") == "egg") == (pet.egg == true) then
+						toggleTool(tl)
 						break
 					end
 				end
 			end)
 		else
-			stroke(f, Color3.fromRGB(110, 95, 180), 1.5).Transparency = 0.4
-			f.BackgroundTransparency = 0.35
+			local t = Kit.bevel(f, Color3.fromRGB(70, 60, 120), true)
+			t.Size = UDim2.fromScale(1, 1)
+			t.ImageTransparency = 0.5
 		end
 	end
 end

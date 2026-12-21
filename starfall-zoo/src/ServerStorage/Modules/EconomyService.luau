@@ -290,7 +290,7 @@ local function companionStats(p: Profile): (number, number)
 	return dmg, luck
 end
 local function coinMult(p: Profile): number
-	return Eco.rebirthMult((p :: any).reb or 0) * (if pass(p, "money") then 2 else 1)
+	return Eco.rebirthMult((p :: any).reb or 0) * (if pass(p, "money") then 2 else 1) * (if pass(p, "vip") then 1.25 else 1)
 end
 local function equipMax(p: Profile): number
 	return Eco.equipSlots((p :: any).reb or 0, pass(p, "equip"))
@@ -687,6 +687,15 @@ local ensureMissions: (Player, Profile) -> any -- (se define más abajo, en Misi
 local weeklyInfo: (Profile) -> any
 local spinsOf: (Profile) -> number
 
+-- Pase Estelar: progreso de la temporada actual (se reinicia cuando cambia la temporada)
+local function seasonOf(p: Profile): any
+	local q = p :: any
+	if type(q.season) ~= "table" or q.season.id ~= Eco.SEASON.id then
+		q.season = { id = Eco.SEASON.id, xp = 0, f = {}, pr = {}, prem = false }
+	end
+	return q.season
+end
+
 local function sendState(player: Player)
 	local p = profiles[player]
 	local s = sessions[player]
@@ -731,6 +740,9 @@ local function sendState(player: Player)
 		spins = spinsOf(p),
 		potions = potionsOf(p),
 		boost = boostsOf(p),
+		season = seasonOf(p),
+		bought = (p :: any).bought or {},
+		hatchTokens = (p :: any).hatchTokens or 0,
 	})
 end
 
@@ -816,6 +828,20 @@ local function stat(p: Profile, k: string, n: number)
 		q.st = {}
 	end
 	q.st[k] = (q.st[k] or 0) + n
+end
+
+-- XP del Pase Estelar por jugar
+local function seasonXP(player: Player, p: Profile, k: string, mult: number?)
+	if os.time() >= Eco.SEASON.ends then return end
+	local n = (Eco.SEASON_XP[k] or 0) * (mult or 1)
+	if n <= 0 then return end
+	local se = seasonOf(p)
+	local before = Eco.seasonLevel(se.xp)
+	se.xp += n
+	local after = Eco.seasonLevel(se.xp)
+	if after > before then
+		notify(player, { kind = "seasonUp", lvl = after })
+	end
 end
 
 -- ===== Misiones diarias =====
@@ -995,6 +1021,7 @@ function Service.giveEgg(player: Player, rarityId: string): boolean
 		return false
 	end
 	p.captures += 1
+	seasonXP(player, p, "capture")
 	p.index[rarityId] = (p.index[rarityId] or 0) + 1
 	missionEvent(player, p, "break", 1)
 	if rarity.tier >= 3 then missionEvent(player, p, "rare", 1) end
@@ -1069,6 +1096,7 @@ function Service.giantReward(player: Player, breaker: boolean, share: number?, r
 	local amount = math.floor((500 + cpsOf(p) * Eco.GIANT_REWARD_SECONDS) * (if breaker then 2 else 1) * (1 + sh * 2))
 	missionEvent(player, p, "giant", 1)
 	stat(p, "bosses", 1)
+	seasonXP(player, p, "giant")
 	addCoins(player, p, amount)
 	-- huevo según lo que ayudaste: el que más daño hizo gana un Legendario
 	local egg = if rank == 1 then "Legendary" elseif sh >= 0.15 then "Epic" elseif sh >= 0.03 then "Rare" else nil
@@ -1103,6 +1131,7 @@ local function hatchEgg(player: Player, p: Profile, item: Pet)
 	end
 	missionEvent(player, p, "hatch", 1)
 	stat(p, "hatched", 1)
+	seasonXP(player, p, "hatch")
 	;(item :: any).ready = nil
 	;(item :: any).opening = nil
 	item.egg = nil
@@ -1400,6 +1429,7 @@ handlers.gift = function(player, p, msg)
 	if not g or p.gifts[tostring(n)] then return end
 	if p.play < g.minutes * 60 then return end
 	p.gifts[tostring(n)] = true
+	seasonXP(player, p, "gift")
 	local coins = 0
 	if g.coins then
 		coins = g.coins + math.floor(cpsOf(p) * (g.cpsSeconds or 0))
@@ -1425,6 +1455,7 @@ handlers.mission = function(player, p, msg)
 	local m = i and mis.list[i]
 	if not m or m.claimed or m.have < m.need then return end
 	m.claimed = true
+	seasonXP(player, p, "mission")
 	payingMission = true
 	addCoins(player, p, m.coins)
 	payingMission = false
@@ -1440,6 +1471,7 @@ handlers.missionChest = function(player, p, _msg)
 		if not m.claimed then return end
 	end
 	mis.chest = true
+	seasonXP(player, p, "chest")
 	payingMission = true
 	addCoins(player, p, mis.chestCoins)
 	payingMission = false
@@ -1467,6 +1499,10 @@ local function grantPrize(player: Player, p: Profile, prize: any): (number, stri
 	if prize.egg and #p.pets < Eco.MAX_ITEMS then
 		table.insert(p.pets, { id = newId(), r = prize.egg, m = rollMutation(), egg = true })
 		egg = prize.egg
+	end
+	if type(prize.pet) == "table" and #p.pets < Eco.MAX_ITEMS then
+		table.insert(p.pets, { id = newId(), r = prize.pet.r, sp = prize.pet.sp or prize.pet.r, m = prize.pet.m } :: any)
+		addSpecies(p, prize.pet.sp or prize.pet.r)
 	end
 	if type(prize.potion) == "table" then
 		local pots = potionsOf(p)
@@ -1528,7 +1564,12 @@ handlers.weekly = function(player, p, _msg)
 	local w = (p :: any).week
 	w.streak = info.day
 	w.last = today()
-	notify(player, { kind = "weekly", day = info.day, coins = coins, egg = egg, potion = prize.potion, big = prize.big })
+	seasonXP(player, p, "weekly")
+	notify(player, { kind = "weekly", day = info.day, coins = coins, egg = egg, potion = prize.potion, big = prize.big, pet = prize.pet })
+	if prize.pet then
+		refreshZoo(player)
+		syncAll(player)
+	end
 end
 
 -- ===== Ruleta estelar: 1 tirada gratis al día =====
@@ -1536,7 +1577,7 @@ function spinsOf(p: Profile): number
 	local q = p :: any
 	if q.spinDay ~= today() then
 		q.spinDay = today()
-		q.spins = (q.spins or 0) + 1
+		q.spins = (q.spins or 0) + (if pass(p, "vip") then 2 else 1)
 	end
 	return q.spins or 0
 end
@@ -1996,6 +2037,189 @@ actionRemote.OnServerEvent:Connect(function(player: Player, msg: unknown)
 	syncAll(player)
 end)
 
+-- ===== Tienda con Robux =====
+local productKeyById: { [number]: string } = {}
+for k, d in Eco.PRODUCTS do
+	if d.productId > 0 then
+		productKeyById[d.productId] = k
+	end
+end
+local hatchTarget: { [Player]: string } = setmetatable({}, { __mode = "k" }) :: any
+
+local function rollNova(): (string, string?)
+	local x = rng:NextNumber()
+	local pick = Eco.NOVA_ODDS[1].r
+	for _, o in Eco.NOVA_ODDS do
+		x -= o.chance
+		if x <= 0 then
+			pick = o.r
+			break
+		end
+	end
+	local m: string? = nil
+	if rng:NextNumber() < Eco.NOVA_MUT then
+		local y = rng:NextNumber()
+		m = if y < 0.04 then "rainbow" elseif y < 0.16 then "cosmic" elseif y < 0.45 then "neon" else "gold"
+	end
+	return pick, m
+end
+
+-- el huevo elegido (o el que más le falta) de la incubadora nace ya
+local function hatchNow(p: Profile, id: string?): boolean
+	local target: Pet? = nil
+	for _, it in p.pets do
+		local x = it :: any
+		if it.egg and it.inc and not x.ready and not it.hatching and it.hatchAt and it.hatchAt > os.time() then
+			if id ~= nil and it.id == id then
+				target = it
+				break
+			end
+			if target == nil or (it.hatchAt or 0) > ((target :: Pet).hatchAt or 0) then
+				target = it
+			end
+		end
+	end
+	if not target then return false end
+	(target :: Pet).hatchAt = os.time()
+	return true
+end
+
+local function grantProduct(player: Player, p: Profile, key: string): boolean
+	local d = Eco.PRODUCTS[key]
+	if not d then return false end
+	local q = p :: any
+	q.bought = q.bought or {}
+	if d.prize then
+		local prize = d.prize
+		local coins, egg = grantPrize(player, p, prize)
+		if prize.spins then
+			spinsOf(p)
+			q.spins = (q.spins or 0) + prize.spins
+		end
+		notify(player, { kind = "shopGot", key = key, coins = coins, egg = egg, potion = prize.potion, pet = prize.pet, spins = prize.spins })
+	elseif d.minutes then
+		local c = Eco.coinPack(key, cpsOf(p) * coinMult(p))
+		p.coins += c
+		p.total += c
+		notify(player, { kind = "shopGot", key = key, coins = c })
+	elseif d.nova then
+		local got = {}
+		for _ = 1, d.nova do
+			local r, m = rollNova()
+			local sp = Rarities.rollSpecies(rng, r)
+			table.insert(p.pets, { id = newId(), r = r, sp = sp, m = m } :: any)
+			addSpecies(p, sp)
+			p.index[r] = math.max(1, p.index[r] or 0)
+			table.insert(got, { r = r, sp = sp, m = m })
+		end
+		notify(player, { kind = "nova", got = got })
+	elseif key == "hatch" then
+		if not hatchNow(p, hatchTarget[player]) then
+			q.hatchTokens = (q.hatchTokens or 0) + 1
+		end
+		hatchTarget[player] = nil
+		notify(player, { kind = "shopGot", key = key })
+	elseif key == "season" then
+		seasonOf(p).prem = true
+		notify(player, { kind = "seasonPrem" })
+	elseif key == "seasonLvl" then
+		local se = seasonOf(p)
+		local lvl, into, need = Eco.seasonLevel(se.xp)
+		if need > 0 then
+			se.xp += need - into
+			notify(player, { kind = "seasonUp", lvl = lvl + 1 })
+		end
+	else
+		return false
+	end
+	q.bought[key] = (q.bought[key] or 0) + 1
+	refreshZoo(player)
+	syncAll(player)
+	return true
+end
+
+-- compras de prueba en Studio (sin cobrar): solo cuando el producto todavía no existe en Roblox
+handlers.devBuy = function(player, p, msg)
+	if not game:GetService("RunService"):IsStudio() then return end
+	local key = msg.k
+	if type(key) ~= "string" or not Eco.PRODUCTS[key] or Eco.PRODUCTS[key].productId > 0 then return end
+	if key == "hatch" and type(msg.id) == "string" then
+		hatchTarget[player] = msg.id
+	end
+	grantProduct(player, p, key)
+end
+handlers.devPass = function(player, p, msg)
+	if not game:GetService("RunService"):IsStudio() then return end
+	local ps = type(msg.id) == "string" and Eco.PASS_BY_ID[msg.id]
+	if not ps or ps.passId > 0 then return end
+	passOf[p] = passOf[p] or {}
+	passOf[p][ps.id] = true
+	notify(player, { kind = "pass", name = ps.name })
+end
+-- el cliente avisa qué huevo quiere hacer nacer antes de abrir la compra
+handlers.hatchTarget = function(player, _p, msg)
+	if type(msg.id) == "string" and #msg.id < 40 then
+		hatchTarget[player] = msg.id
+	end
+end
+-- usar un "Nacer ya" guardado (si compró sin tener huevos incubando)
+handlers.hatchToken = function(player, p, msg)
+	local q = p :: any
+	if (q.hatchTokens or 0) < 1 then return end
+	if hatchNow(p, if type(msg.id) == "string" then msg.id else nil) then
+		q.hatchTokens -= 1
+	end
+end
+
+-- ===== Pase Estelar: reclamar premios =====
+local function claimSeason(player: Player, p: Profile, l: number, track: string): any?
+	local se = seasonOf(p)
+	local lvl = Eco.seasonLevel(se.xp)
+	if l < 1 or l > lvl then return nil end
+	if track == "pr" and not se.prem then return nil end
+	local list = se[track]
+	if type(list) ~= "table" or list[tostring(l)] then return nil end
+	local rw = Eco.SEASON_REWARDS[l]
+	if not rw then return nil end
+	list[tostring(l)] = true
+	local prize = if track == "pr" then rw.prem else rw.free
+	local coins, egg = grantPrize(player, p, prize)
+	return { l = l, t = track, coins = coins, egg = egg, potion = prize.potion, pet = prize.pet, big = prize.big, icon = prize.icon }
+end
+handlers.seasonClaim = function(player, p, msg)
+	local l = tonumber(msg.l)
+	local t = msg.t
+	if not l or (t ~= "f" and t ~= "pr") then return end
+	local got = claimSeason(player, p, math.floor(l), t)
+	if got then
+		got.kind = "seasonGot"
+		notify(player, got)
+	end
+end
+handlers.seasonAll = function(player, p, _msg)
+	local se = seasonOf(p)
+	local lvl = Eco.seasonLevel(se.xp)
+	local coins, n = 0, 0
+	local eggs, pets, pots = {}, {}, 0
+	for l = 1, lvl do
+		for _, t in { "f", "pr" } do
+			local got = claimSeason(player, p, l, t)
+			if got then
+				n += 1
+				coins += got.coins or 0
+				if got.egg then table.insert(eggs, got.egg) end
+				if got.pet then table.insert(pets, got.pet) end
+				if got.potion then
+					for _, c in got.potion do pots += c end
+				end
+			end
+		end
+	end
+	if n > 0 then
+		notify(player, { kind = "seasonAll", n = n, coins = coins, eggs = eggs, pets = pets, pots = pots })
+	end
+end
+
 -- ===== Entrada y salida de jugadores =====
 local function onPlayerAdded(player: Player)
 	local stats = Instance.new("Folder")
@@ -2193,6 +2417,38 @@ function Service.start()
 	restockMarket()
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	MarketplaceService.ProcessReceipt = function(info: any)
+		local player = Players:GetPlayerByUserId(info.PlayerId)
+		local p = player and profiles[player]
+		if not player or not p then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		local q = p :: any
+		q.rc = q.rc or {}
+		if q.rc[info.PurchaseId] then
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		local key = productKeyById[info.ProductId]
+		if not key then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		local ok, granted = pcall(grantProduct, player, p, key)
+		if not ok or not granted then
+			warn("[Tienda] No se pudo entregar", key, granted)
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		q.rc[info.PurchaseId] = os.time()
+		-- se guardan solo los últimos recibos
+		local n = 0
+		local oldestK, oldestT = nil, math.huge
+		for k, t in q.rc do
+			n += 1
+			if t < oldestT then oldestK, oldestT = k, t end
+		end
+		if n > 60 and oldestK then q.rc[oldestK] = nil end
+		task.spawn(saveProfile, player, false)
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, passId: number, bought: boolean)
 		local p = profiles[player]
 		if not bought or not p then return end

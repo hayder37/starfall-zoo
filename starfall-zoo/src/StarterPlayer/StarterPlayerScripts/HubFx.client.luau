@@ -26,6 +26,8 @@ local orbit = tracked("HoloOrbit")
 local spokes = tracked("HoloSpoke")
 local pulses = tracked("HoloPulse")
 local beams = tracked("HoloBeam")
+local shopSpin = tracked("ShopSpin") -- huevos y armas de las tiendas: giran en su sitio y flotan
+local shopBlink = tracked("ShopBlink") -- luces que parpadean
 
 -- pantallas (modelos)
 local boards: { [Model]: { parts: { BasePart }, base: { CFrame }, seed: number, scan: Frame? } } = {}
@@ -66,6 +68,14 @@ RunService.RenderStepped:Connect(function(dt)
 		table.insert(spinParts, p)
 		table.insert(spinCfs, CFrame.new(math.cos(a) * r, cf.Y + math.sin(t * 2 + a * 3) * 1.2, math.sin(a) * r) * CFrame.Angles(t * 1.3, t * 0.9 + a, 0))
 	end
+	-- vitrinas de las tiendas
+	for p, cf in shopSpin do
+		local seed = cf.X * 0.37 + cf.Z * 0.21
+		local sp = (p:GetAttribute("Speed") :: number?) or 1
+		local bob = (p:GetAttribute("Bob") :: number?) or 0.25
+		table.insert(spinParts, p)
+		table.insert(spinCfs, CFrame.new(cf.Position + Vector3.new(0, math.sin(t * 1.6 + seed) * bob, 0)) * CFrame.Angles(0, t * sp + seed, 0) * cf.Rotation)
+	end
 	-- pantallas flotando
 	for m, b in boards do
 		if not m.Parent then
@@ -95,6 +105,10 @@ RunService.RenderStepped:Connect(function(dt)
 	for p, cf in pulses do
 		local ring = (p:GetAttribute("Ring") :: number?) or 1
 		p.Transparency = 0.15 + 0.6 * (0.5 + 0.5 * math.sin(t * 2.5 - ring * 1.4))
+	end
+	for p in shopBlink do
+		local ph = (p:GetAttribute("Phase") :: number?) or 0
+		p.Transparency = if math.sin(t * 4 + ph) > 0.2 then 0 else 0.7
 	end
 	for p in beams do
 		p.Transparency = 0.8 + math.sin(t * 9 + p.Position.X) * 0.05

@@ -26,13 +26,13 @@ local ART = {
 	dome = aid(108388473731139), egg = aid(75384880894092), social = aid(112905944853116), scroll = aid(130707607889687),
 	calendar = aid(122717582129074), wheel = aid(111392984531702), trophy = aid(73473927216611), rebirth = aid(83595062597756),
 	tree = aid(119216269220514), gift = aid(126056792475097), gem = aid(114890641095828), coin = aid(94649357639221),
-	spark = aid(88061471386428), rays = aid(118194342959491),
+	spark = aid(88061471386428), rays = aid(118194342959491), ticket = aid(94899476794356),
 }
 local ICON_IMG = {
 	["Probabilidades"] = ART.dice, ["Índice"] = ART.book, ["Mascotas"] = ART.paw, ["Mejoras"] = ART.bolt,
 	["Ir al centro"] = ART.dome, ["Mercado"] = ART.egg, ["Misiones"] = ART.scroll, ["Regalos"] = ART.gift,
 	["Semanal"] = ART.calendar, ["Ruleta"] = ART.wheel, ["Social"] = ART.social, ["Pases"] = ART.gem,
-	["Logros"] = ART.trophy, ["Renacer"] = ART.rebirth, ["Evento"] = ART.tree,
+	["Logros"] = ART.trophy, ["Renacer"] = ART.rebirth, ["Evento"] = ART.tree, ["Pase"] = ART.ticket,
 }
 
 -- ===== Sonidos =====
@@ -72,17 +72,18 @@ local RAIL_COLORS = {
 	["Logros"] = Color3.fromRGB(240, 160, 30),
 	["Renacer"] = Color3.fromRGB(160, 80, 240),
 	["Evento"] = Color3.fromRGB(225, 50, 70),
+	["Pase"] = Color3.fromRGB(120, 90, 255),
 }
-local ORDER = { "Mercado", "Mascotas", "Índice", "Mejoras", "Probabilidades", "Ir al centro", "Regalos", "Misiones", "Semanal", "Ruleta", "Logros", "Social", "Pases", "Renacer", "Evento" }
+local ORDER = { "Mercado", "Mascotas", "Índice", "Mejoras", "Probabilidades", "Ir al centro", "Regalos", "Misiones", "Semanal", "Ruleta", "Logros", "Social", "Pase", "Pases", "Renacer", "Evento" }
 local RIGHT = { ["Misiones"] = true, ["Regalos"] = true, ["Semanal"] = true, ["Ruleta"] = true, ["Logros"] = true }
-local BOTTOM = { ["Social"] = true, ["Pases"] = true, ["Renacer"] = true, ["Evento"] = true }
+local BOTTOM = { ["Social"] = true, ["Pase"] = true, ["Pases"] = true, ["Renacer"] = true, ["Evento"] = true }
 local ICONS = {
 	["Probabilidades"] = "🎲", ["Índice"] = "📖", ["Mascotas"] = "🐾", ["Mejoras"] = "⚡",
 	["Regalos"] = "🎁", ["Ir al centro"] = "🏠", ["Mercado"] = "🥚", ["Misiones"] = "📜",
 	["Semanal"] = "📅", ["Ruleta"] = "🎰",
 	["Social"] = "👥", ["Pases"] = "💎", ["Logros"] = "🏅", ["Renacer"] = "🌟", ["Evento"] = "🎄",
 }
-local CAPTIONS = { ["Mercado"] = "Tienda", ["Ir al centro"] = "Mi corral", ["Probabilidades"] = "Suerte" }
+local CAPTIONS = { ["Pases"] = "Tienda R$", ["Mercado"] = "Tienda", ["Ir al centro"] = "Mi corral", ["Probabilidades"] = "Suerte" }
 
 local function uiScale(): number
 	local h = camera.ViewportSize.Y

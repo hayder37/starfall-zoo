@@ -183,7 +183,8 @@ Economy.WEEKLY = {
 	{ coins = 2500, cpsSec = 300, potion = { luck = 1 }, icon = "🍀", art = "potion_luck" },
 	{ egg = "Epic", icon = "🥚", art = "egg:Epic" },
 	{ coins = 6000, cpsSec = 600, potion = { money = 1 }, icon = "💰", art = "potion_money" },
-	{ coins = 15000, cpsSec = 1200, egg = "Mythic", potion = { money = 1, luck = 1 }, icon = "👑", art = "egg:Mythic", big = true },
+	-- día 7: mascota OP arcoíris (Auroragón mítico con mutación Arcoíris x10) + monedas + 2 pociones
+	{ coins = 15000, cpsSec = 1200, pet = { r = "Mythic", sp = "Mythic", m = "rainbow" }, potion = { money = 1, luck = 1 }, icon = "👑", art = "pet", big = true },
 }
 
 -- Pociones: se guardan y se usan cuando quieras. Duplican el dinero o la suerte por unos minutos
@@ -276,11 +277,12 @@ Economy.ACHIEVEMENTS = {
 
 -- ===== Pases de Robux: passId = número del pase en Roblox (0 = todavía no creado) =====
 Economy.PASSES = {
-	{ id = "luck", passId = 0, icon = "🍀", name = "Suerte x2", desc = "Tus meteoritos salen más raros, para siempre" },
-	{ id = "money", passId = 0, icon = "💰", name = "Monedas x2", desc = "Ganas el doble de monedas, para siempre" },
-	{ id = "equip", passId = 0, icon = "🐾", name = "+2 compañeros", desc = "Dos mascotas más te acompañan" },
-	{ id = "fast", passId = 0, icon = "⚡", name = "Incubación rápida", desc = "Los huevos nacen el doble de rápido" },
-	{ id = "bag", passId = 0, icon = "🎒", name = "Mochila gigante", desc = "+30 espacios en la mochila" },
+	{ id = "luck", passId = 0, robux = 199, icon = "🍀", name = "Suerte x2", desc = "Tus meteoritos salen más raros, para siempre" },
+	{ id = "money", passId = 0, robux = 249, icon = "💰", name = "Monedas x2", desc = "Ganas el doble de monedas, para siempre" },
+	{ id = "equip", passId = 0, robux = 149, icon = "🐾", name = "+2 compañeros", desc = "Dos mascotas más te acompañan" },
+	{ id = "fast", passId = 0, robux = 99, icon = "⚡", name = "Incubación rápida", desc = "Los huevos nacen el doble de rápido" },
+	{ id = "bag", passId = 0, robux = 79, icon = "🎒", name = "Mochila gigante", desc = "+30 espacios en la mochila" },
+	{ id = "vip", passId = 0, robux = 299, icon = "👑", name = "VIP Estelar", desc = "+25% monedas y +1 giro de ruleta gratis cada día" },
 }
 Economy.PASS_BY_ID = {}
 for _, ps in Economy.PASSES do
@@ -318,6 +320,94 @@ function Economy.format(n: number): string
 	end
 	local s = tostring(n)
 	return (s:reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", ""))
+end
+
+-- ===== Tienda con Robux (productos que se pueden comprar varias veces) =====
+-- productId = número del producto de desarrollador en Roblox (0 = todavía no creado).
+-- robux = precio que se muestra mientras tanto (el real se lee de Roblox cuando hay productId).
+-- En Studio, con productId = 0, el botón hace una compra de prueba (no cobra nada).
+Economy.PRODUCTS = {
+	starter = { productId = 0, robux = 99, once = true, name = "Pack de Inicio", desc = "Solo se puede comprar una vez",
+		prize = { coins = 25000, cpsSec = 600, potion = { money = 3, luck = 3 }, pet = { r = "Epic", sp = "Epic_3", m = "gold" }, spins = 3 } },
+	coins_s = { productId = 0, robux = 25, name = "Bolsa de monedas", coinsMin = 5000, minutes = 20 },
+	coins_m = { productId = 0, robux = 79, name = "Cofre de monedas", coinsMin = 25000, minutes = 75 },
+	coins_l = { productId = 0, robux = 199, name = "Bóveda de monedas", coinsMin = 120000, minutes = 240 },
+	potions = { productId = 0, robux = 49, name = "Caja de pociones", prize = { potion = { money = 3, luck = 3 } } },
+	spins = { productId = 0, robux = 35, name = "3 giros de ruleta", prize = { spins = 3 } },
+	nova1 = { productId = 0, robux = 99, name = "Huevo Supernova", nova = 1, random = true },
+	nova3 = { productId = 0, robux = 269, name = "3 Huevos Supernova", nova = 3, random = true },
+	hatch = { productId = 0, robux = 19, name = "Nacer ya", desc = "Un huevo de tu incubadora nace al instante" },
+	season = { productId = 0, robux = 399, name = "Pase Estelar Premium", desc = "Desbloquea los premios dorados de esta temporada" },
+	seasonLvl = { productId = 0, robux = 49, name = "+1 nivel del Pase", desc = "Sube un nivel del Pase Estelar" },
+}
+Economy.PRODUCT_ORDER = { "starter", "coins_s", "coins_m", "coins_l", "potions", "spins", "nova1", "nova3", "hatch", "season", "seasonLvl" }
+
+-- monedas de un paquete: lo que produces en X minutos (con un mínimo), así siempre vale la pena
+function Economy.coinPack(key: string, cps: number): number
+	local d = Economy.PRODUCTS[key]
+	if not d or not d.minutes then return 0 end
+	return math.floor(math.max(d.coinsMin, (cps or 0) * d.minutes * 60))
+end
+
+-- Huevo Supernova: siempre Épica o mejor (probabilidades visibles en la tienda)
+Economy.NOVA_ODDS = {
+	{ r = "Epic", chance = 0.55 },
+	{ r = "Legendary", chance = 0.30 },
+	{ r = "Mythic", chance = 0.11 },
+	{ r = "Celestial", chance = 0.035 },
+	{ r = "Cosmic", chance = 0.005 },
+}
+Economy.NOVA_MUT = 0.25 -- probabilidad de que salga mutada (Dorada o mejor)
+
+-- ===== Pase Estelar (temporada): avanzas jugando; los premios dorados son del Premium =====
+Economy.SEASON = {
+	id = 1,
+	name = "Temporada 1 · Aurora",
+	ends = os.time({ year = 2027, month = 2, day = 1, hour = 0 }),
+	levels = 30,
+}
+Economy.SEASON_XP = { capture = 4, hatch = 15, mission = 40, chest = 100, gift = 20, weekly = 60, giant = 30 }
+function Economy.seasonNeed(level: number): number
+	return 100 + level * 10
+end
+-- nivel actual (0..levels), XP dentro del nivel y XP que pide el siguiente
+function Economy.seasonLevel(xp: number): (number, number, number)
+	local lvl = 0
+	local left = xp
+	while lvl < Economy.SEASON.levels do
+		local need = Economy.seasonNeed(lvl + 1)
+		if left < need then
+			return lvl, left, need
+		end
+		left -= need
+		lvl += 1
+	end
+	return lvl, 0, 0
+end
+Economy.SEASON_REWARDS = {}
+for l = 1, 30 do
+	local free, prem
+	if l % 5 == 0 then
+		free = { egg = if l >= 25 then "Mythic" elseif l >= 15 then "Legendary" else "Epic", icon = "🥚" }
+	elseif l % 3 == 0 then
+		free = { potion = { luck = 1 }, icon = "🍀" }
+	else
+		free = { coins = 300 * l, cpsSec = 30 + l * 4, icon = "★" }
+	end
+	if l == 30 then
+		prem = { pet = { r = "Cosmic", sp = "Cosmic", m = "cosmic" }, icon = "🌌", big = true }
+	elseif l == 20 then
+		prem = { pet = { r = "Mythic", sp = "Mythic_2", m = "neon" }, icon = "🐉", big = true }
+	elseif l == 10 then
+		prem = { pet = { r = "Legendary", sp = "Legendary_3", m = "gold" }, icon = "🦁", big = true }
+	elseif l % 5 == 0 then
+		prem = { egg = if l >= 25 then "Celestial" elseif l >= 15 then "Mythic" else "Legendary", icon = "🥚" }
+	elseif l % 2 == 0 then
+		prem = { potion = { money = 1, luck = 1 }, icon = "🧪" }
+	else
+		prem = { coins = 900 * l, cpsSec = 120 + l * 10, icon = "💰" }
+	end
+	Economy.SEASON_REWARDS[l] = { free = free, prem = prem }
 end
 
 return Economy
