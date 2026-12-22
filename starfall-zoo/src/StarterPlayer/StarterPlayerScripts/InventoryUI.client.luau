@@ -500,9 +500,8 @@ local function rebuildBag()
 			local t = Kit.bevel(f, Color3.fromRGB(40, 34, 70), true)
 			t.Size = UDim2.fromScale(1, 1)
 			t.ImageTransparency = 0.3
-			local lock = Kit.text(f, "🔒", 22, Color3.new(1, 1, 1), 0)
-			lock.Size = UDim2.new(1, 0, 1, -6)
-			lock.TextTransparency = 0.3
+			local lock = Kit.icon(f, "lock", 34)
+				lock.ImageTransparency = 0.25
 		elseif pet then
 			local r = Rarities.byId[pet.r] or Rarities.list[1]
 			local mut = pet.m and Eco.MUT_BY_ID[pet.m]

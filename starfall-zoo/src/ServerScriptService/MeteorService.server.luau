@@ -1492,6 +1492,7 @@ end)
 
 -- ===== Meteorito gigante: evento de todo el servidor =====
 task.spawn(function()
+	if not Eco.GIANT_ENABLED then return end -- quitado: ya no hay meteorito gigante
 	task.wait(Eco.GIANT_FIRST - Eco.GIANT_WARNING)
 	while true do
 		local landAt = workspace:GetServerTimeNow() + Eco.GIANT_WARNING

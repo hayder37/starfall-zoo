@@ -13,6 +13,7 @@ local camera = workspace.CurrentCamera
 local Eco = require(ReplicatedStorage.Shared.Economy)
 local Rarities = require(ReplicatedStorage.Shared.Rarities)
 local PrizeArt = require(ReplicatedStorage.Shared.PrizeArt)
+local Kit = require(ReplicatedStorage.Shared.UiKit)
 local notifyRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 local assets = ReplicatedStorage:WaitForChild("Assets")
 
@@ -246,9 +247,13 @@ local function makeTile(parent: Instance, t: Tile, i: number): Frame
 	elseif t.egg then
 		view(holder, eggModel(t.egg), 1.0)
 	else
-		local ic = text(holder, t.icon or "?", 60, WHITE)
-		ic.Size = UDim2.fromScale(1, 1)
-		outline(ic, t.color:Lerp(Color3.new(0, 0, 0), 0.5), 3)
+		if Kit.iconFor(t.icon) then
+			Kit.icon(holder, t.icon, 90)
+		else
+			local ic = text(holder, t.icon or "?", 60, WHITE)
+			ic.Size = UDim2.fromScale(1, 1)
+			outline(ic, t.color:Lerp(Color3.new(0, 0, 0), 0.5), 3)
+		end
 	end
 	local bar = Instance.new("Frame")
 	bar.AnchorPoint = Vector2.new(0, 1)
@@ -357,7 +362,7 @@ local function play(spec: Spec)
 	skip.Position = UDim2.new(0.5, 0, 0.5, 140)
 	skip.Size = UDim2.fromOffset(160, 44)
 	skip.BackgroundColor3 = Color3.fromRGB(60, 50, 110)
-	skip.Text = "Saltar ⏩"
+	skip.Text = "Saltar"
 	skip.TextColor3 = WHITE
 	skip.Font = Enum.Font.FredokaOne
 	skip.TextSize = 18
@@ -484,10 +489,15 @@ local function play(spec: Spec)
 				end
 			end)
 		else
-			local ic = text(stage, R.icon or "★", 120, WHITE)
-			ic.Size = UDim2.fromScale(1, 1)
-			ic.ZIndex = Z + 13
-			outline(ic, R.color:Lerp(Color3.new(0, 0, 0), 0.5), 4)
+			if Kit.iconFor(R.icon) then
+				local ic = Kit.icon(stage, R.icon, 200)
+				ic.ZIndex = Z + 13
+			else
+				local ic = text(stage, R.icon or "★", 120, WHITE)
+				ic.Size = UDim2.fromScale(1, 1)
+				ic.ZIndex = Z + 13
+				outline(ic, R.color:Lerp(Color3.new(0, 0, 0), 0.5), 4)
+			end
 		end
 		if R.badge then
 			local b = text(card, R.badge, 20, Color3.fromRGB(40, 20, 0))
@@ -712,7 +722,7 @@ local function spinSpec(n: any): Spec?
 	end
 	return {
 		level = math.clamp(won.tier - 1, 1, 5),
-		title = "🎰 ¡Ruleta estelar!",
+		title = "¡Ruleta estelar!",
 		titleColor = GOLD,
 		tiles = tiles,
 		win = WIN,

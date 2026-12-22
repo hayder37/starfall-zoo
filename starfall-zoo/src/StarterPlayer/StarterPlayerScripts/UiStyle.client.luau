@@ -87,14 +87,27 @@ local CAPTIONS = { ["Pases"] = "Tienda R$", ["Mercado"] = "Tienda", ["Ir al cent
 
 local function uiScale(): number
 	local h = camera.ViewportSize.Y
+	-- más grande que antes: los paneles y botones llaman más la atención
 	if h < 520 then
-		return 0.6
+		return 0.66
 	elseif h < 760 then
-		return 0.7
+		return 0.78
 	end
-	return 0.8
+	return 0.9
 end
 
+-- las ventanas que se abren con los botones van aún más grandes que el resto
+local function isPanelFrame(c: Instance): boolean
+	return c:IsA("Frame") and (c.Name:match("Panel$") ~= nil) and c.AnchorPoint == Vector2.new(0.5, 0.5)
+end
+local function scaleFor(c: Instance): number
+	local base = uiScale()
+	if isPanelFrame(c) then
+		local h = camera.ViewportSize.Y
+		return math.min(base * 1.16, (h - 40) / 640)
+	end
+	return base
+end
 local function darker(c: Color3, k: number): Color3
 	return Color3.new(c.R * k, c.G * k, c.B * k)
 end
@@ -393,7 +406,7 @@ local function layout()
 		local ib = table.find(ORDER, railKey(b)) or 99
 		return ia < ib
 	end)
-	local tile = math.floor(84 * s)
+	local tile = math.floor(98 * s)
 	local gap = math.floor(22 * s)
 	-- repartidos: una columna a cada lado y los especiales en fila abajo a la derecha
 	local left, right, bottom = {}, {}, {}
@@ -451,7 +464,7 @@ local function scaleChild(c: Instance)
 	if not u then
 		local own = c:FindFirstChildOfClass("UIScale")
 		if own then
-			own.Scale = uiScale()
+			own.Scale = scaleFor(c)
 			return
 		end
 		local nu = Instance.new("UIScale")
@@ -460,7 +473,7 @@ local function scaleChild(c: Instance)
 		u = nu
 	end
 	local us = u :: UIScale
-	us.Scale = uiScale()
+	us.Scale = scaleFor(c)
 end
 
 -- ===== Paneles: aparecen con rebote y desenfocan el fondo =====
@@ -518,7 +531,7 @@ local function hookPanel(f: Frame)
 			openPanels[f] = true
 			local u = f:FindFirstChild("AutoScale") :: UIScale?
 			if u then
-				local target = uiScale()
+				local target = scaleFor(f)
 				u.Scale = target * 0.82
 				TweenService:Create(u, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = target }):Play()
 			end
@@ -558,7 +571,7 @@ camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
 		if g:IsA("ScreenGui") and not SKIP[g.Name] then
 			for _, c in g:GetChildren() do
 				local u = c:FindFirstChild("AutoScale") :: UIScale?
-				if u then u.Scale = uiScale() end
+				if u then u.Scale = scaleFor(c) end
 			end
 		end
 	end

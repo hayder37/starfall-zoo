@@ -165,6 +165,7 @@ local function chip(text: string, color: Color3): TextLabel
 	return c
 end
 local waveChip = chip("Oleada 5:00", MUTED)
+waveChip.Visible = false -- las oleadas se quitaron
 local luckChip = chip("Suerte x2", GREEN)
 luckChip.Visible = false
 
@@ -743,7 +744,7 @@ local sellStoredBtn = button(petsPanel.footer, "Vender guardadas", GOLD)
 sellStoredBtn.Size = UDim2.fromOffset(200, 44)
 local slotBtn = button(petsPanel.footer, "Agrandar corral", Color3.fromRGB(150, 120, 255))
 slotBtn.Size = UDim2.fromOffset(200, 44)
-local compBtn = button(petsPanel.footer, "🐾 Mejores compañeros", Color3.fromRGB(80, 190, 255))
+local compBtn = button(petsPanel.footer, "Mejores compañeros", Color3.fromRGB(80, 190, 255))
 compBtn.Size = UDim2.fromOffset(150, 44)
 compBtn.TextSize = 13
 compBtn.TextWrapped = true
@@ -809,7 +810,7 @@ local function itemCard(parent: Instance, order: number, pet: any, static: boole
 	name.TextTruncate = Enum.TextTruncate.AtEnd
 	local info
 	if pet.egg then
-		info = label(card, "🥚 Nace en " .. mmss(Eco.INCUBATE[r.tier]), 13, MUTED, Enum.Font.GothamBold)
+		info = label(card, "Nace en " .. mmss(Eco.INCUBATE[r.tier]), 13, MUTED, Enum.Font.GothamBold)
 	else
 		local i, n = speciesRank(r.id, pet.sp)
 		info = label(card, "★ " .. Eco.format(Eco.petCps(r.tier, pet.m, pet.sp, pet.lv)) .. "/s   " .. rankText(i, n), 14, GOLD, Enum.Font.FredokaOne)
@@ -893,7 +894,7 @@ renderers.pets = function()
 			sameCount[fkey(pet)] = (sameCount[fkey(pet)] or 0) + 1
 		end
 	end
-	petsPanel.sub.Text = string.format("🏠 Corral %d/%d   🎒 Mochila %d/%d   🐾 Compañeros %d/%d   ★ %s/s", inCorral, state.slots, state.bag or 0, state.bagCap or 8, eqCount, state.equipMax or 3, Eco.format(state.cps))
+	petsPanel.sub.Text = string.format("Corral %d/%d   Mochila %d/%d   Compañeros %d/%d   ★ %s/s", inCorral, state.slots, state.bag or 0, state.bagCap or 8, eqCount, state.equipMax or 3, Eco.format(state.cps))
 	sellStoredBtn.Text = if storedValue > 0 then "Vender guardadas +" .. Eco.format(storedValue) else "Vender guardadas"
 	local nextDome = Eco.DOME[state.dome + 1]
 	slotBtn.Text = if nextDome then "Corral nv." .. (state.dome + 1) .. "  ★" .. Eco.format(nextDome.cost) else "Corral al máximo"
@@ -919,12 +920,12 @@ renderers.pets = function()
 	petSel = selected.id
 	local serverNow = workspace:GetServerTimeNow()
 	local function status(pet: any): (string, Color3)
-		if pet.hatching then return "✨", GOLD end
-		if pet.ready then return "✨", GREEN end
-		if pet.egg and pet.placed then return "⏳", Color3.fromRGB(230, 160, 50) end
-		if pet.placed then return "🏠", Color3.fromRGB(60, 190, 110) end
-		if pet.eq then return "🐾", Color3.fromRGB(80, 170, 255) end
-		return "🎒", Color3.fromRGB(110, 100, 170)
+		if pet.hatching then return "spark", GOLD end
+		if pet.ready then return "spark", GREEN end
+		if pet.egg and pet.placed then return "clock", Color3.fromRGB(230, 160, 50) end
+		if pet.placed then return "home", Color3.fromRGB(60, 190, 110) end
+		if pet.eq then return "paw", Color3.fromRGB(80, 170, 255) end
+		return "bag", Color3.fromRGB(110, 100, 170)
 	end
 	for i, pet in list do
 		local r = Rarities.byId[pet.r]
@@ -965,7 +966,8 @@ renderers.pets = function()
 		stage.Position = UDim2.fromOffset(6, 6)
 		stage.Size = UDim2.new(1, -12, 0, 104)
 		local ic, icCol = status(pet)
-		local st = label(stage, ic, 14, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		local st = label(stage, "", 14, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
+		Kit.icon(st, ic, 22).ZIndex = 5
 		st.BackgroundTransparency = 0
 		st.BackgroundColor3 = icCol
 		st.AnchorPoint = Vector2.new(1, 0)
@@ -1053,7 +1055,7 @@ renderers.pets = function()
 	local data = {
 		{ if pet.egg then "Nace en" else "Produce", if pet.egg then mmss(if pet.placed then (pet.hatchAt or serverNow) - serverNow else Eco.INCUBATE[r.tier]) else "★ " .. Eco.format(Eco.petCps(r.tier, pet.m, pet.sp, pet.lv)) .. "/s" },
 		{ "Se vende por", "★ " .. Eco.format(sellValue) },
-		{ "Estado", ic .. " " .. stText },
+		{ "Estado", stText },
 	}
 	for k, row in data do
 		local y = 6 + (k - 1) * 26
@@ -1080,7 +1082,7 @@ renderers.pets = function()
 		bt.Activated:Connect(fn)
 		return bl
 	end
-	act2(if pet.placed then "Guardar" else (if pet.egg then "🥚 Incubar" else "🏠 Colocar"), if pet.placed then Color3.fromRGB(70, 62, 110) else GREEN, 0, 0, if pet.egg then 0.5 else 0.5, function()
+	act2(if pet.placed then "Guardar" else (if pet.egg then "Incubar" else "Colocar"), if pet.placed then Color3.fromRGB(70, 62, 110) else GREEN, 0, 0, if pet.egg then 0.5 else 0.5, function()
 		act({ a = if pet.placed then "store" else "place", id = pet.id })
 	end, if pet.placed then TEXT else nil)
 	local sellBtn: TextLabel
@@ -1095,7 +1097,7 @@ renderers.pets = function()
 	-- huevo incubando: que nazca ya (Robux, o un "Nacer ya" que ya tengas guardado)
 	if pet.egg and pet.placed and not pet.ready then
 		local tokens = state.hatchTokens or 0
-		local hl = act2(if tokens > 0 then "⚡ NACER YA (tienes " .. tokens .. ")" else "⚡ NACER YA  R$ " .. Eco.PRODUCTS.hatch.robux, Color3.fromRGB(240, 130, 40), 0, 56, 1, function()
+		local hl = act2(if tokens > 0 then "NACER YA (tienes " .. tokens .. ")" else "NACER YA  R$ " .. Eco.PRODUCTS.hatch.robux, Color3.fromRGB(240, 130, 40), 0, 56, 1, function()
 			if (state.hatchTokens or 0) > 0 then
 				act({ a = "hatchToken", id = pet.id })
 			else
@@ -1106,13 +1108,13 @@ renderers.pets = function()
 		Kit.shine(hl.Parent :: GuiObject, 1.4)
 	end
 	if not pet.egg then
-		act2(if pet.eq then "Quitar" else "🐾 Seguir", if pet.eq then Color3.fromRGB(70, 62, 110) else Color3.fromRGB(80, 170, 255), 0, 56, 0.5, function()
+		act2(if pet.eq then "Quitar" else "Seguir", if pet.eq then Color3.fromRGB(70, 62, 110) else Color3.fromRGB(80, 170, 255), 0, 56, 0.5, function()
 			act({ a = "equip", id = pet.id })
 		end, if pet.eq then TEXT else nil)
 		local have = sameCount[fkey(pet)] or 0
 		local maxed = (pet.lv or 1) >= Eco.STAR_MAX
 		local canFuse = have >= Eco.FUSE_NEED and not maxed
-		local fl = act2(if maxed then "★★★ Máx" else string.format("✨ Fusionar %d/%d", math.min(have, Eco.FUSE_NEED), Eco.FUSE_NEED),
+		local fl = act2(if maxed then "★★★ Máx" else string.format("Fusionar %d/%d", math.min(have, Eco.FUSE_NEED), Eco.FUSE_NEED),
 			if canFuse then Color3.fromRGB(255, 110, 210) else Color3.fromRGB(80, 72, 120), 0.5, 56, 0.5, function()
 				if canFuse then act({ a = "fuse", id = pet.id }) end
 			end, if canFuse then nil else MUTED)
@@ -1429,7 +1431,7 @@ renderers.market = function()
 		end)
 		-- si faltan monedas: atajo a los paquetes de monedas de la Tienda R$
 		if o.stock > 0 and not can then
-			local mb = Kit.button(actF, "💰 VER MONEDAS", Color3.fromRGB(245, 160, 40), 17)
+			local mb = Kit.button(actF, "VER MONEDAS", Color3.fromRGB(245, 160, 40), 17)
 			mb.Position = UDim2.fromOffset(20, 160)
 			mb.Size = UDim2.fromOffset(200, 46)
 			mb.Activated:Connect(function()
@@ -1648,8 +1650,7 @@ renderers.armory = function()
 		holder.Parent = slot
 		weaponVp(holder, ww.id, isLocked)
 		if isLocked then
-			local lk = Kit.text(slot, "🔒", 24, Color3.new(1, 1, 1), 0)
-			lk.Size = UDim2.new(1, 0, 1, -10)
+			Kit.icon(slot, "lock", 40)
 		end
 		if current == ww.id then
 			local bd = Kit.badge(slot, true, 26)
@@ -1684,10 +1685,8 @@ renderers.armory = function()
 	end
 	floatGui(vpHolder, 10, 4, 1.2)
 	if locked then
-		local lk = Kit.text(stage, "🔒", 60, Color3.new(1, 1, 1), 0)
-		lk.AnchorPoint = Vector2.new(0.5, 0.5)
+		local lk = Kit.icon(stage, "lock", 90)
 		lk.Position = UDim2.fromScale(0.5, 0.4)
-		lk.Size = UDim2.fromOffset(100, 80)
 	end
 	local lvl = Kit.burst(stage, "NV " .. i, Color3.fromRGB(255, 190, 40), 74)
 	lvl.Position = UDim2.fromOffset(10, 10)
@@ -1770,13 +1769,13 @@ renderers.armory = function()
 		local oldShine = buy:FindFirstChild("Shine")
 		if oldShine then oldShine:Destroy() end
 		if current == w.id then
-			bl.Text = "✔ EQUIPADA"
+			bl.Text = "EQUIPADA"
 			buy.ImageColor3 = Color3.fromRGB(50, 140, 90)
 		elseif owned[w.id] then
 			bl.Text = "EQUIPAR"
 			buy.ImageColor3 = Color3.fromRGB(70, 140, 255)
 		elseif locked then
-			bl.Text = "🔒 Primero: " .. (prev :: any).name
+			bl.Text = "Primero: " .. (prev :: any).name
 			bl.TextSize = 19
 			buy.ImageColor3 = Color3.fromRGB(80, 72, 120)
 		elseif have >= w.price then
@@ -1855,8 +1854,8 @@ local function upInfo(id: string): any
 			elseif u.id == "speed" then
 				now, nxt = string.format("%.0f", Eco.walkSpeed(lvl)), string.format("%.0f", Eco.walkSpeed(lvl + 1))
 			elseif u.id == "land" then
-				now = string.format("%d m • %d meteoritos", Eco.fieldRadius(state.dome, lvl), Eco.maxMeteors(state.dome, lvl))
-				nxt = string.format("%d m • %d meteoritos", Eco.fieldRadius(state.dome, lvl + 1), Eco.maxMeteors(state.dome, lvl + 1))
+				now = string.format("%d m · %d meteoritos", Eco.fieldRadius(state.dome, lvl), Eco.maxMeteors(state.dome, lvl))
+				nxt = string.format("%d m · %d meteoritos", Eco.fieldRadius(state.dome, lvl + 1), Eco.maxMeteors(state.dome, lvl + 1))
 			else
 				now, nxt = string.format("%.2f s", Eco.cooldown(lvl)), string.format("%.2f s", Eco.cooldown(lvl + 1))
 			end
@@ -2096,7 +2095,7 @@ local GIFT_COLORS = { Color3.fromRGB(255, 110, 170), Color3.fromRGB(255, 150, 60
 
 local function updateGifts()
 	if not state then return end
-	giftPanel.sub.Text = string.format("⏱ Jugado hoy: %s   •   Juega para cargar los regalos", mmss(playNow()))
+	giftPanel.sub.Text = string.format("Jugado hoy: %s   ·   Juega para cargar los regalos", mmss(playNow()))
 	for i, g in Eco.GIFTS do
 		local row = giftRows[i]
 		if row and row.button.Parent then
@@ -2112,7 +2111,7 @@ local function updateGifts()
 			row.fill.Size = UDim2.fromScale(1, if claimed then 0 else k)
 			row.timeText.Text = if claimed then "¡ABIERTO!" elseif ready then "¡LISTO!" else mmss(need - playNow())
 			row.timeText.TextColor3 = if ready then Color3.fromRGB(140, 255, 160) elseif claimed then Color3.fromRGB(190, 185, 220) else Color3.new(1, 1, 1)
-			row.label.Text = if claimed then "✔" elseif ready then "¡ABRIR!" else "🔒"
+			row.label.Text = if claimed then "ABIERTO" elseif ready then "¡ABRIR!" else "CARGANDO"
 			row.button.ImageColor3 = if ready then Color3.fromRGB(60, 205, 105) elseif claimed then Color3.fromRGB(70, 140, 95) else Color3.fromRGB(80, 72, 120)
 			row.box.ImageTransparency = if claimed then 0.55 else 0
 			if not ready then
@@ -2201,7 +2200,7 @@ renderers.gifts = function()
 			lt.Size = UDim2.fromOffset(100, 22)
 			lt.TextXAlignment = Enum.TextXAlignment.Left
 		end
-		local b, bl = Kit.button(holder, "🔒", Color3.fromRGB(80, 72, 120), 22)
+		local b, bl = Kit.button(holder, "CARGANDO", Color3.fromRGB(80, 72, 120), 18)
 		b.Position = UDim2.fromOffset(4, 352)
 		b.Size = UDim2.fromOffset(152, 66)
 		local badge = Kit.burst(holder, "¡YA!", Color3.fromRGB(255, 70, 110), 58)
@@ -2259,7 +2258,8 @@ misBadge.Visible = false
 corner(misBadge, 12)
 misBadge.Parent = missionsBtn
 
-local misPanel = makePanel("missions", "Misiones de hoy")
+local misPanel = makePanel("missions", "Misiones")
+local misTab = "day"
 local misCanvas: Frame
 do
 	misPanel.body.Visible = false
@@ -2299,7 +2299,13 @@ local function updateMisBadge()
 		return
 	end
 	local ready, _, chestReady = misCounts(mis)
-	local n = ready + (if chestReady then 1 else 0)
+	local wk = 0
+	if state.wmis then
+		for _, m in state.wmis.list do
+			if m.have >= m.need and not m.claimed then wk += 1 end
+		end
+	end
+	local n = ready + wk + (if chestReady then 1 else 0)
 	misBadge.Visible = n > 0
 	misBadge.Text = tostring(n)
 end
@@ -2314,12 +2320,98 @@ local chestIcon: TextLabel? = nil
 local chestReadyNow = false
 -- Tablero de misiones: el cofre grande a la izquierda con 4 candados que se van abriendo,
 -- y las 4 misiones como carteles a la derecha
+-- pestañas HOY / SEMANA en la cabecera
+local misTabs: { [string]: ImageButton } = {}
+do
+	for i, t in { { "day", "HOY" }, { "week", "SEMANA" } } do
+		local b = Kit.button(misPanel.frame, t[2], Color3.fromRGB(90, 76, 150), 18)
+		b.AnchorPoint = Vector2.new(1, 0)
+		b.Position = UDim2.new(1, -96 - (2 - i) * 138, 0, 18)
+		b.Size = UDim2.fromOffset(130, 48)
+		b.ZIndex = 6
+		b.Activated:Connect(function()
+			misTab = t[1]
+			renderers.missions()
+		end)
+		misTabs[t[1]] = b
+	end
+end
+local function renderWeekly()
+	local cv = misCanvas
+	local wm = state and state.wmis
+	if not wm then return end
+	local left = (wm.ends or 0) - workspace:GetServerTimeNow()
+	local d = math.floor(left / 86400)
+	misPanel.sub.Text = "Se renuevan en " .. (if d >= 1 then d .. " d " .. math.floor((left % 86400) / 3600) .. " h" else hms(left))
+	for i, m in wm.list do
+		local done = m.have >= m.need
+		local ready = done and not m.claimed
+		local col = MIS_COLORS[(i - 1) % #MIS_COLORS + 1]
+		local x = (i - 1) * 286
+		local holder = Instance.new("Frame")
+		holder.BackgroundTransparency = 1
+		holder.Position = UDim2.fromOffset(x, 0)
+		holder.Size = UDim2.fromOffset(276, 488)
+		holder.Parent = cv
+		local mc = Kit.bevel(holder, if m.claimed then col:Lerp(Color3.fromRGB(50, 45, 80), 0.65) elseif ready then Color3.fromRGB(80, 200, 120) else col)
+		mc.Size = UDim2.fromScale(1, 1)
+		local tile = Kit.stage(mc, if ready then Color3.fromRGB(40, 160, 80) else col)
+		tile.Position = UDim2.fromOffset(14, 14)
+		tile.Size = UDim2.new(1, -28, 0, 150)
+		local ti = Kit.icon(tile, if m.claimed then "check" else m.icon, 110)
+		if ready then Kit.sway(ti, 4, 1) end
+		local name = Kit.text(mc, m.text, 20, Color3.new(1, 1, 1), 2)
+		name.Position = UDim2.fromOffset(16, 176)
+		name.Size = UDim2.new(1, -32, 0, 52)
+		name.TextWrapped = true
+		local track = Kit.bevel(mc, Color3.fromRGB(30, 24, 60), true)
+		track.Position = UDim2.fromOffset(14, 236)
+		track.Size = UDim2.new(1, -28, 0, 34)
+		local fill = Kit.bevel(track, if done then Color3.fromRGB(90, 230, 120) else Color3.fromRGB(255, 200, 60), true)
+		fill.Size = UDim2.fromScale(math.clamp(m.have / math.max(1, m.need), 0.08, 1), 1)
+		local bt = Kit.text(track, string.format("%d / %d", m.have, m.need), 16, Color3.new(1, 1, 1), 2)
+		bt.Size = UDim2.new(1, 0, 1, -6)
+		bt.ZIndex = 3
+		-- premios
+		local pr = Kit.bevel(mc, Color3.fromRGB(30, 24, 60), true)
+		pr.ImageTransparency = 0.4
+		pr.Position = UDim2.fromOffset(14, 284)
+		pr.Size = UDim2.new(1, -28, 0, 106)
+		kIcon(pr, KArt.coins, 44, 10, 6)
+		local c1 = Kit.text(pr, "★ " .. Eco.format(m.coins), 19, Color3.fromRGB(255, 230, 110), 2)
+		c1.Position = UDim2.fromOffset(62, 14)
+		c1.Size = UDim2.fromOffset(170, 26)
+		c1.TextXAlignment = Enum.TextXAlignment.Left
+		local er = Rarities.byId[m.egg]
+		if er then
+			kIcon(pr, (KArt :: any)["egg" .. er.id] or KArt.egg, 44, 10, 56)
+			local c2 = Kit.text(pr, "Huevo " .. er.name, 17, er.color:Lerp(Color3.new(1, 1, 1), 0.4), 2)
+			c2.Position = UDim2.fromOffset(62, 66)
+			c2.Size = UDim2.fromOffset(170, 24)
+			c2.TextXAlignment = Enum.TextXAlignment.Left
+		end
+		local b = Kit.button(mc, if m.claimed then "HECHA" elseif done then "RECLAMAR" else "EN CURSO", if ready then Color3.fromRGB(255, 190, 40) elseif m.claimed then Color3.fromRGB(70, 140, 95) else Color3.fromRGB(80, 72, 120), 21)
+		b.Position = UDim2.fromOffset(14, 404)
+		b.Size = UDim2.new(1, -28, 0, 68)
+		if ready then Kit.shine(b, 1) end
+		b.Activated:Connect(function()
+			if ready then act({ a = "weeklyMission", i = i }) end
+		end)
+	end
+end
 renderers.missions = function()
-	local mis = state and state.mis
-	if not mis then return end
 	local cv = misCanvas
 	for _, c in cv:GetChildren() do c:Destroy() end
-	misPanel.sub.Text = "⏱ Nuevas misiones en " .. hms(untilReset()) .. "   •   Completa las 4 para abrir el cofre"
+	for k, b in misTabs do
+		b.ImageColor3 = if k == misTab then Color3.fromRGB(255, 185, 50) else Color3.fromRGB(90, 76, 150)
+	end
+	if misTab == "week" then
+		renderWeekly()
+		return
+	end
+	local mis = state and state.mis
+	if not mis then return end
+	misPanel.sub.Text = "Nuevas misiones en " .. hms(untilReset())
 	local _, claimed, chestReady = misCounts(mis)
 	chestReadyNow = chestReady
 	-- ===== cofre =====
@@ -2344,8 +2436,7 @@ renderers.missions = function()
 	local stage = Kit.stage(card, Color3.fromRGB(200, 120, 30))
 	stage.Position = UDim2.fromOffset(12, 12)
 	stage.Size = UDim2.new(1, -24, 0, 210)
-	local icon = Kit.text(stage, if mis.chest then "✅" else "🧰", 110, Color3.new(1, 1, 1), 0)
-	icon.Size = UDim2.fromScale(1, 1)
+	local icon = Kit.icon(stage, if mis.chest then "check" else "chest", 150)
 	chestIcon = icon :: any
 	local title = Kit.text(card, "COFRE DEL DÍA", 24, Color3.new(1, 1, 1), 3)
 	title.Position = UDim2.fromOffset(0, 228)
@@ -2356,8 +2447,7 @@ renderers.missions = function()
 		local slot = Kit.bevel(card, if open then Color3.fromRGB(70, 210, 110) else Color3.fromRGB(110, 80, 40), true)
 		slot.Position = UDim2.fromOffset(20 + (k - 1) * 62, 262)
 		slot.Size = UDim2.fromOffset(54, 54)
-		local lk = Kit.text(slot, if open then "✔" else "🔒", 24, Color3.new(1, 1, 1), if open then 2 else 0)
-		lk.Size = UDim2.new(1, 0, 1, -6)
+		Kit.icon(slot, if open then "check" else "lock", 38)
 	end
 	-- premios del cofre
 	local py = 326
@@ -2379,7 +2469,7 @@ renderers.missions = function()
 		c3.Size = UDim2.fromOffset(200, 24)
 		c3.TextXAlignment = Enum.TextXAlignment.Left
 	end
-	local cb, cbl = Kit.button(card, if mis.chest then "✔ ABIERTO" elseif chestReady then "¡ABRIR COFRE!" else claimed .. "/" .. #mis.list, if chestReady then Color3.fromRGB(60, 205, 105) elseif mis.chest then Color3.fromRGB(70, 140, 95) else Color3.fromRGB(150, 100, 40), 20)
+	local cb, cbl = Kit.button(card, if mis.chest then "ABIERTO" elseif chestReady then "¡ABRIR COFRE!" else claimed .. "/" .. #mis.list, if chestReady then Color3.fromRGB(60, 205, 105) elseif mis.chest then Color3.fromRGB(70, 140, 95) else Color3.fromRGB(150, 100, 40), 20)
 	cb.Position = UDim2.fromOffset(14, 426)
 	cb.Size = UDim2.new(1, -28, 0, 52)
 	if chestReady then Kit.shine(cb, 0.5) end
@@ -2405,8 +2495,7 @@ renderers.missions = function()
 		local tile = Kit.stage(mc, if ready then Color3.fromRGB(40, 160, 80) else col)
 		tile.Position = UDim2.fromOffset(12, 12)
 		tile.Size = UDim2.fromOffset(84, 84)
-		local ti = Kit.text(tile, if m.claimed then "✅" else m.icon, 46, Color3.new(1, 1, 1), 0)
-		ti.Size = UDim2.fromScale(1, 1)
+		local ti = Kit.icon(tile, if m.claimed then "check" else m.icon, 64)
 		if ready then Kit.sway(ti, 10, 0.35) end
 		local name = Kit.text(mc, m.text, 17, if m.claimed then Color3.fromRGB(200, 195, 225) else Color3.new(1, 1, 1), 2)
 		name.Position = UDim2.fromOffset(106, 14)
@@ -2427,7 +2516,7 @@ renderers.missions = function()
 		local bt = Kit.text(track, if m.claimed then "¡COMPLETADA!" else fmtProgress(m), 16, Color3.new(1, 1, 1), 2)
 		bt.Size = UDim2.new(1, 0, 1, -6)
 		bt.ZIndex = 3
-		local b, bl = Kit.button(mc, if m.claimed then "✔ HECHA" elseif done then "¡RECLAMAR!" else "EN CURSO", if ready then Color3.fromRGB(255, 190, 40) elseif m.claimed then Color3.fromRGB(70, 140, 95) else Color3.fromRGB(80, 72, 120), 20)
+		local b, bl = Kit.button(mc, if m.claimed then "HECHA" elseif done then "¡RECLAMAR!" else "EN CURSO", if ready then Color3.fromRGB(255, 190, 40) elseif m.claimed then Color3.fromRGB(70, 140, 95) else Color3.fromRGB(80, 72, 120), 20)
 		b.Position = UDim2.fromOffset(12, 160)
 		b.Size = UDim2.new(1, -24, 0, 62)
 		if ready then
@@ -2669,7 +2758,7 @@ renderers.weekly = function()
 	local cv = weekCanvas
 	for _, c in cv:GetChildren() do c:Destroy() end
 	local streak = if w.claimed then w.day else w.day - 1
-	weekPanel.sub.Text = "🔥 Racha: " .. streak .. (if streak == 1 then " día" else " días") .. "   •   " .. (if w.claimed then "Vuelve mañana por el siguiente" else "¡Tu regalo de hoy te espera!")
+	weekPanel.sub.Text = "Racha: " .. streak .. (if streak == 1 then " día" else " días") .. "   ·   " .. (if w.claimed then "Vuelve mañana por el siguiente" else "¡Tu regalo de hoy te espera!")
 	-- ===== días 1 a 6 =====
 	for d = 1, 6 do
 		local prize = Eco.WEEKLY[d] :: any
@@ -2755,7 +2844,7 @@ renderers.weekly = function()
 			hoy.Position = UDim2.fromOffset(140, -10)
 			Kit.sway(hoy, 8, 0.7)
 		else
-			local lk = Kit.text(holder, "🔒 Día " .. d, 15, Color3.fromRGB(235, 230, 255), 2)
+			local lk = Kit.text(holder, "Día " .. d, 15, Color3.fromRGB(235, 230, 255), 2)
 			lk.Position = UDim2.fromOffset(0, 188)
 			lk.Size = UDim2.new(1, 0, 0, 22)
 		end
@@ -2835,7 +2924,7 @@ renderers.weekly = function()
 	local mut = p7.pet and Eco.MUT_BY_ID[p7.pet.m]
 	local r7 = p7.pet and Rarities.byId[p7.pet.r]
 	local cps7 = if r7 then Eco.petCps(r7.tier, p7.pet.m, p7.pet.sp) else 0
-	local info = Kit.text(hero, "★ " .. Eco.format(cps7) .. "/s  •  +★" .. Eco.format(math.floor(p7.coins + (state.cps or 0) * (p7.cpsSec or 0))) .. "  •  2 pociones", 13, Color3.fromRGB(255, 240, 170), 2)
+	local info = Kit.text(hero, "★ " .. Eco.format(cps7) .. "/s  ·  +★" .. Eco.format(math.floor(p7.coins + (state.cps or 0) * (p7.cpsSec or 0))) .. "  ·  2 pociones", 13, Color3.fromRGB(255, 240, 170), 2)
 	info.Position = UDim2.fromOffset(6, 372)
 	info.Size = UDim2.new(1, -12, 0, 18)
 	info.TextScaled = true
@@ -2864,7 +2953,7 @@ renderers.weekly = function()
 	if w.claimed then
 		task.spawn(function()
 			while cv.Parent and weekPanel.frame.Visible do
-				weekPanel.sub.Text = "🔥 Racha: " .. streak .. (if streak == 1 then " día" else " días") .. "   •   Siguiente regalo en " .. hms(untilReset())
+				weekPanel.sub.Text = "Racha: " .. streak .. (if streak == 1 then " día" else " días") .. "   ·   Siguiente regalo en " .. hms(untilReset())
 				task.wait(1)
 			end
 		end)
@@ -2902,7 +2991,7 @@ renderers.spin = function()
 	end
 	table.clear(wheelIcons)
 	local sp = state and state.spins or 0
-	spinPanel.sub.Text = "1 tirada gratis cada día  •  +1 al abrir el cofre de misiones  •  Nueva gratis en " .. hms(untilReset())
+	spinPanel.sub.Text = "1 tirada gratis cada día  ·  +1 al abrir el cofre de misiones  ·  Nueva gratis en " .. hms(untilReset())
 	body.ScrollingEnabled = false
 	local stage = Instance.new("Frame")
 	stage.BackgroundTransparency = 1
@@ -3069,7 +3158,7 @@ renderers.potions = function()
 		if c:IsA("GuiObject") or c:IsA("UIListLayout") then c:Destroy() end
 	end
 	body.ScrollingEnabled = false
-	potPanel.sub.Text = "Guárdalas y úsalas cuando quieras  •  si ya hay una activa, el tiempo se suma"
+	potPanel.sub.Text = "Guárdalas y úsalas cuando quieras  ·  si ya hay una activa, el tiempo se suma"
 	local pots = (state and state.potions) or {}
 	local boost = (state and state.boost) or {}
 	for i, k in Eco.POTION_ORDER do
@@ -3113,7 +3202,7 @@ renderers.potions = function()
 		ef.Position = UDim2.fromOffset(6, 158)
 		ef.Size = UDim2.new(1, -12, 0, 20)
 		ef.TextXAlignment = Enum.TextXAlignment.Center
-		local have = inked(label(f, if left > 0 then "Activa: " .. mmss(left) .. "  •  Tienes " .. owned else "Tienes " .. owned, 15, if left > 0 then Color3.fromRGB(140, 255, 160) else Color3.fromRGB(220, 215, 245), Enum.Font.FredokaOne), 2)
+		local have = inked(label(f, if left > 0 then "Activa: " .. mmss(left) .. "  ·  Tienes " .. owned else "Tienes " .. owned, 15, if left > 0 then Color3.fromRGB(140, 255, 160) else Color3.fromRGB(220, 215, 245), Enum.Font.FredokaOne), 2)
 		have.Name = "Have"
 		have.Position = UDim2.fromOffset(6, 178)
 		have.Size = UDim2.new(1, -12, 0, 20)
@@ -3258,7 +3347,7 @@ task.spawn(function()
 					for _, f in potPanel.body:GetChildren() do
 						local hv = f:FindFirstChild("Have") :: TextLabel?
 						if hv and (f :: Frame).Position.X.Scale == (i - 1) * 0.5 then
-							hv.Text = if left > 0 then "Activa: " .. mmss(left) .. "  •  Tienes " .. (pots[k] or 0) else "Tienes " .. (pots[k] or 0)
+							hv.Text = if left > 0 then "Activa: " .. mmss(left) .. "  ·  Tienes " .. (pots[k] or 0) else "Tienes " .. (pots[k] or 0)
 						end
 					end
 				end
@@ -3290,9 +3379,13 @@ do
 	g.Parent = eggPill
 end
 eggPill.Parent = gui
-local eggIcon = label(eggPill, "🥚", 26, Color3.new(1, 1, 1), Enum.Font.FredokaOne)
-eggIcon.Position = UDim2.fromOffset(8, 0)
-eggIcon.Size = UDim2.fromOffset(36, 46)
+local eggIcon = Instance.new("ImageLabel")
+eggIcon.BackgroundTransparency = 1
+eggIcon.Image = KArt.egg
+eggIcon.ScaleType = Enum.ScaleType.Fit
+eggIcon.Position = UDim2.fromOffset(6, 3)
+eggIcon.Size = UDim2.fromOffset(40, 40)
+eggIcon.Parent = eggPill
 local eggText = label(eggPill, "", 17, Color3.fromRGB(70, 35, 5), Enum.Font.FredokaOne)
 eggText.Position = UDim2.fromOffset(44, 0)
 eggText.Size = UDim2.new(1, -54, 1, 0)
@@ -3316,7 +3409,7 @@ local function updateEggPill()
 	end
 	lastReady = n
 	eggPill.Visible = n > 0
-	eggText.Text = if n == 1 then "¡Huevo listo! • Abrir" else "¡" .. n .. " huevos listos! • Abrir"
+	eggText.Text = if n == 1 then "¡Huevo listo! · Abrir" else "¡" .. n .. " huevos listos! · Abrir"
 end
 task.spawn(function()
 	while true do
@@ -3345,12 +3438,12 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		state.boost = state.boost or {}
 		state.boost[n.k] = n.untilT
 		potionSfx:Play()
-		if d then toast("🧪 ¡" .. d.short .. " activado por " .. d.minutes .. " min!", d.color, true) end
+		if d then toast("¡" .. d.short .. " activado por " .. d.minutes .. " min!", d.color, true) end
 		if openName == "potions" then task.delay(0.3, renderers.potions) end
 		return
 	elseif n.kind == "potionBought" then
 		local d = Eco.POTIONS[n.k]
-		if d then toast("🧪 Compraste una " .. d.name, d.color, false) end
+		if d then toast("Compraste una " .. d.name, d.color, false) end
 		if openName == "potions" then task.delay(0.3, renderers.potions) end
 		return
 	elseif n.kind == "weekly" then
@@ -3360,10 +3453,14 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		if player:GetAttribute("WheelOpen") then
 			task.spawn(spinTo, n)
 		end
+	elseif n.kind == "wmisClaim" then
+		local er = n.egg and Rarities.byId[n.egg]
+		toast("¡Meta semanal cumplida! +★" .. Eco.format(n.coins or 0) .. (if er then " y un Huevo " .. er.name else ""), GOLD, true)
+		if openName == "missions" then renderers.missions() end
 	elseif n.kind == "misChest" and n.spin then
 		state.spins = (state.spins or 0) + 1
 		task.delay(1.5, function()
-			toast("🎰 ¡Ganaste una tirada extra de la Ruleta estelar!", Color3.fromRGB(215, 60, 200), false)
+			toast("¡Ganaste una tirada extra de la Ruleta estelar!", Color3.fromRGB(215, 60, 200), false)
 		end)
 	else
 		return
@@ -3398,7 +3495,7 @@ task.spawn(function()
 	while true do
 		task.wait(1)
 		if openName == "missions" then
-			misPanel.sub.Text = "⏱ Nuevas misiones en " .. hms(untilReset()) .. "   •   Completa las 4 para abrir el cofre"
+			if misTab == "day" then misPanel.sub.Text = "Nuevas misiones en " .. hms(untilReset()) end
 		end
 	end
 end)
@@ -3656,7 +3753,7 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		if n.egg then
 			local r = Rarities.byId[n.egg]
 			task.delay(1.5, function()
-				toast(string.format("%s+ Huevo %s por ayudar (%d%% del daño)", if n.rank == 1 then "🏆 ¡El que más ayudó! " else "", r and r.name or n.egg, math.floor((n.share or 0) * 100 + 0.5)), r and r.color or GOLD, true)
+				toast(string.format("%s+ Huevo %s por ayudar (%d%% del daño)", if n.rank == 1 then "¡El que más ayudó! " else "", r and r.name or n.egg, math.floor((n.share or 0) * 100 + 0.5)), r and r.color or GOLD, true)
 			end)
 		end
 	end
@@ -3720,7 +3817,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if state then
 			local serverNow = workspace:GetServerTimeNow()
 			local waveLeft = state.waveEnds - (state.serverNow + (os.clock() - playAt))
-			waveChip.Text = "Oleada " .. mmss(waveLeft)
+			waveChip.Visible = false
 			local luckLeft = state.luckUntil - (state.serverNow + (os.clock() - playAt))
 			local luck = (player:GetAttribute("Luck") :: number?) or 1
 			luckChip.Visible = false -- ahora se ve en la barra de efectos (abajo a la izquierda)
@@ -3743,11 +3840,11 @@ RunService.RenderStepped:Connect(function(dt)
 			local giantAt = workspace:GetAttribute("GiantAt")
 			if typeof(giantAt) == "number" and giantAt > serverNow then
 				giant.Visible = true
-				giant.Text = "☄ METEORITO GIGANTE en " .. mmss(giantAt - serverNow)
+				giant.Text = "METEORITO GIGANTE en " .. mmss(giantAt - serverNow)
 				giantGo.Visible = true
 			elseif workspace:GetAttribute("GiantActive") == true then
 				giant.Visible = true
-				giant.Text = "☄ ¡El meteorito gigante cayó! Ayuda a romperlo"
+				giant.Text = "¡El meteorito gigante cayó! Ayuda a romperlo"
 				giantGo.Visible = true
 			else
 				giant.Visible = false
@@ -3775,12 +3872,12 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		renderers.missions()
 	end
 	if k == "misDone" then
-		toast("✅ ¡Misión lista! " .. tostring(n.text) .. " — reclámala en Misiones", GREEN, false)
+		toast("¡Misión lista! " .. tostring(n.text) .. " — reclámala en Misiones", GREEN, false)
 	elseif k == "misClaim" then
-		toast("📜 +★" .. Eco.format(n.coins or 0) .. " por tu misión", GOLD, false)
+		toast("+★" .. Eco.format(n.coins or 0) .. " por tu misión", GOLD, false)
 	elseif k == "misChest" then
 		local er = n.egg and Rarities.byId[n.egg]
-		toast("🧰 ¡Cofre del día! +★" .. Eco.format(n.coins or 0) .. ", suerte x" .. Eco.LUCK_MULT .. (if er then " y un Huevo " .. er.name else ""), GOLD, true)
+		toast("¡Cofre del día! +★" .. Eco.format(n.coins or 0) .. ", suerte x" .. Eco.LUCK_MULT .. (if er then " y un Huevo " .. er.name else ""), GOLD, true)
 	end
 end)
 stateRemote.OnClientEvent:Connect(function()

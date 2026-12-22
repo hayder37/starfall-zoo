@@ -244,6 +244,16 @@ end)
 
 -- tienda de huevos y armería: abrir el panel
 ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
+	-- Tienda Estelar (Robux) y Pase Estelar de la plaza
+	if prompt.Name == "RobuxShopPrompt" or prompt.Name == "SeasonPrompt" then
+		local pg = player:WaitForChild("PlayerGui")
+		local ex = pg:FindFirstChild("ExtrasOpen") :: BindableEvent?
+		if ex then
+			if prompt.Name == "RobuxShopPrompt" then player:SetAttribute("ShopTab", "top") end
+			ex:Fire(if prompt.Name == "RobuxShopPrompt" then "passes" else "season")
+		end
+		return
+	end
 	local panel = if prompt.Name == "MarketPrompt" then "market" elseif prompt.Name == "ArmoryPrompt" then "armory" else nil
 	if panel then
 		local pg = player:WaitForChild("PlayerGui")

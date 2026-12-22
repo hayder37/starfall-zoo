@@ -39,13 +39,13 @@ function UiKit.bevel(parent: Instance, color: Color3, small: boolean?): ImageLab
 	local i = Instance.new("ImageLabel")
 	i.Name = "Bevel"
 	i.BackgroundTransparency = 1
-	i.Image = if small then UiArt.bevelSmall else UiArt.bevel
+	i.Image = if small then UiArt.cardSmall else UiArt.card
 	i.ImageColor3 = color
 	i.ScaleType = Enum.ScaleType.Slice
 	if small then
-		i.SliceCenter = Rect.new(24, 24, 104, 96)
+		i.SliceCenter = Rect.new(22, 22, 106, 106)
 	else
-		i.SliceCenter = Rect.new(32, 32, 96, 84)
+		i.SliceCenter = Rect.new(28, 28, 100, 100)
 	end
 	i.SliceScale = if small then 0.5 else 0.55
 	i.Parent = parent
@@ -180,7 +180,7 @@ function UiKit.stripes(parent: GuiObject, transparency: number?, tile: number?):
 	local s = Instance.new("ImageLabel")
 	s.BackgroundTransparency = 1
 	s.Image = UiArt.stripes
-	s.ImageTransparency = transparency or 0.9
+	s.ImageTransparency = math.max(transparency or 0.9, 0.965)
 	s.ScaleType = Enum.ScaleType.Tile
 	local t = tile or 40
 	s.TileSize = UDim2.fromOffset(t, t)
@@ -197,7 +197,7 @@ function UiKit.starfield(parent: GuiObject, transparency: number?): ImageLabel
 	s.Name = "Starfield"
 	s.BackgroundTransparency = 1
 	s.Image = UiArt.starfield
-	s.ImageTransparency = transparency or 0.55
+	s.ImageTransparency = math.max(transparency or 0.55, 0.82)
 	s.ScaleType = Enum.ScaleType.Tile
 	s.TileSize = UDim2.fromOffset(128, 128)
 	s.Size = UDim2.fromScale(1, 1)
@@ -222,7 +222,7 @@ function UiKit.stage(parent: Instance, color: Color3): Frame
 	rays.BackgroundTransparency = 1
 	rays.Image = UiArt.rays
 	rays.ImageColor3 = Color3.new(1, 1, 1)
-	rays.ImageTransparency = 0.82
+	rays.ImageTransparency = 0.9
 	rays.AnchorPoint = Vector2.new(0.5, 0.5)
 	rays.Position = UDim2.fromScale(0.5, 0.55)
 	rays.Size = UDim2.fromScale(1.6, 1.6)
@@ -268,7 +268,13 @@ function UiKit.shine(g: GuiObject, every: number?)
 	})
 	gr.Offset = Vector2.new(-1, 0)
 	gr.Parent = band
-	TweenService:Create(gr, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, every or 1.4), { Offset = Vector2.new(1, 0) }):Play()
+	-- brillo de vez en cuando y cada botón a su ritmo (todos a la vez se veía artificial)
+	local wait = math.max(every or 1.4, 3) + math.random() * 2.5
+	task.delay(math.random() * 3, function()
+		if gr.Parent then
+			TweenService:Create(gr, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, wait), { Offset = Vector2.new(1, 0) }):Play()
+		end
+	end)
 	return holder
 end
 
@@ -293,8 +299,48 @@ end
 
 -- balanceo suave (solo rotación: no se ve a saltos)
 function UiKit.sway(g: GuiObject, deg: number, period: number)
+	-- más tranquilo: mucho bamboleo se veía exagerado
+	deg = math.min(deg, 5)
+	period = math.max(period, 0.9)
 	g.Rotation = -deg
 	TweenService:Create(g, TweenInfo.new(period, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Rotation = deg }):Play()
+end
+
+local EMOJI_ART: { [string]: string? } = {
+	["🥚"] = UiArt.egg, ["🧰"] = UiArt.chest, ["✅"] = UiArt.check, ["✔"] = UiArt.check, ["🔒"] = UiArt.lock,
+	["⚡"] = UiArt.bolt, ["💰"] = UiArt.coins, ["★"] = UiArt.coin, ["🎒"] = UiArt.bag, ["🛒"] = UiArt.cart,
+	["📖"] = UiArt.book, ["☄"] = UiArt.boom, ["💥"] = UiArt.boom, ["💎"] = UiArt.gem, ["🌟"] = UiArt.gem,
+	["⭐"] = UiArt.pass, ["🍀"] = UiArt.dice, ["🎁"] = UiArt.gift, ["🏆"] = UiArt.trophy, ["🏅"] = UiArt.trophy,
+	["👥"] = UiArt.friends, ["⏳"] = UiArt.clock, ["⏱"] = UiArt.clock, ["🧪"] = UiArt.potionMoney,
+	["👑"] = UiArt.crown, ["🐾"] = UiArt.paw, ["🎰"] = UiArt.wheel, ["📜"] = UiArt.scroll, ["🏠"] = UiArt.dome,
+	["🦁"] = UiArt.paw, ["🐉"] = UiArt.paw, ["🌌"] = UiArt.gem, ["✨"] = UiArt.spark, ["🔫"] = UiArt.target,
+	["🤝"] = UiArt.friends, ["❤"] = UiArt.gift, ["📅"] = UiArt.calendar, ["🎲"] = UiArt.dice,
+	check = UiArt.check, chest = UiArt.chest, lock = UiArt.lock, spark = UiArt.spark, clock = UiArt.clock,
+	home = UiArt.dome, paw = UiArt.paw, bag = UiArt.bag, egg = UiArt.egg, coin = UiArt.coin, bolt = UiArt.bolt,
+}
+function UiKit.iconFor(emoji: string?): string?
+	if not emoji then return nil end
+	return EMOJI_ART[emoji] or EMOJI_ART[(string.gsub(emoji, "%s", ""))]
+end
+-- dibuja el ícono de un emoji (o el texto si no hay dibujo)
+function UiKit.icon(parent: Instance, emoji: string?, size: number): GuiObject
+	local img = UiKit.iconFor(emoji)
+	if img then
+		local i = Instance.new("ImageLabel")
+		i.BackgroundTransparency = 1
+		i.Image = img
+		i.ScaleType = Enum.ScaleType.Fit
+		i.AnchorPoint = Vector2.new(0.5, 0.5)
+		i.Position = UDim2.fromScale(0.5, 0.5)
+		i.Size = UDim2.fromOffset(size, size)
+		i.Parent = parent
+		return i
+	end
+	local t = UiKit.text(parent, emoji or "", size, Color3.new(1, 1, 1), 0)
+	t.AnchorPoint = Vector2.new(0.5, 0.5)
+	t.Position = UDim2.fromScale(0.5, 0.5)
+	t.Size = UDim2.fromOffset(size, size)
+	return t
 end
 
 return UiKit

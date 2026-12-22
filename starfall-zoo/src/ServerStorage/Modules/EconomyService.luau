@@ -289,8 +289,13 @@ local function companionStats(p: Profile): (number, number)
 	end
 	return dmg, luck
 end
+-- bono de amigos: +10% de monedas por cada amigo en el mismo servidor (máx. +30%)
+local friendsOf: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+local function friendBonus(p: Profile): number
+	return 1 + 0.1 * math.min(friendsOf[p] or 0, 3)
+end
 local function coinMult(p: Profile): number
-	return Eco.rebirthMult((p :: any).reb or 0) * (if pass(p, "money") then 2 else 1) * (if pass(p, "vip") then 1.25 else 1)
+	return friendBonus(p) * Eco.rebirthMult((p :: any).reb or 0) * (if pass(p, "money") then 2 else 1) * (if pass(p, "vip") then 1.25 else 1)
 end
 local function equipMax(p: Profile): number
 	return Eco.equipSlots((p :: any).reb or 0, pass(p, "equip"))
@@ -320,6 +325,7 @@ local function luckOf(p: Profile): number
 	return Eco.luck(p.up.luck or 0) * (if p.luckUntil > os.time() then Eco.LUCK_MULT else 1)
 		* (if boostActive(p, "luck") then Eco.POTIONS.luck.mult else 1)
 		* Eco.rebirthLuck((p :: any).reb or 0) * (1 + compLuck) * (if pass(p, "luck") then 2 else 1)
+		* (if Eco.weekendActive(os.time()) then Eco.WEEKEND_LUCK else 1)
 end
 
 local function cpsOf(p: Profile): number
@@ -741,6 +747,10 @@ local function sendState(player: Player)
 		potions = potionsOf(p),
 		boost = boostsOf(p),
 		season = seasonOf(p),
+		friends = friendsOf[p] or 0,
+		wmis = (p :: any).wmis,
+		weekend = Eco.weekendActive(os.time()),
+		weekendEnds = Eco.weekendEnds(os.time()),
 		bought = (p :: any).bought or {},
 		hatchTokens = (p :: any).hatchTokens or 0,
 	})
@@ -855,7 +865,6 @@ local MISSION_POOL = {
 	{ id = "shop", text = "Compra %d huevos en la Tienda", icon = "🛒", amounts = { 1, 2 }, base = 450 },
 	{ id = "upgrade", text = "Compra %d mejoras", icon = "⚡", amounts = { 1, 2, 3 }, base = 400 },
 	{ id = "sell", text = "Vende %d mascotas o huevos", icon = "💰", amounts = { 2, 4 }, base = 300 },
-	{ id = "giant", text = "Ayuda a romper el meteorito gigante", icon = "🌑", amounts = { 1 }, base = 1200 },
 	{ id = "discover", text = "Descubre %d especie nueva", icon = "📖", amounts = { 1 }, base = 1000 },
 }
 local MISSIONS_PER_DAY = 4
@@ -899,10 +908,56 @@ function ensureMissions(player: Player, p: Profile): any
 	return mis
 end
 
+-- ===== Misiones semanales: 3 metas largas con premios grandes (se renuevan cada lunes) =====
+local WEEKLY_POOL = {
+	{ id = "break", text = "Rompe %d meteoritos", icon = "☄", need = { 150, 250, 400 }, egg = "Legendary" },
+	{ id = "hatch", text = "Haz nacer %d huevos", icon = "🥚", need = { 20, 35, 50 }, egg = "Legendary" },
+	{ id = "rare", text = "Consigue %d meteoritos Raros o mejores", icon = "💎", need = { 25, 40, 60 }, egg = "Mythic" },
+	{ id = "shop", text = "Compra %d huevos en la Tienda", icon = "🛒", need = { 6, 10, 15 }, egg = "Legendary" },
+	{ id = "upgrade", text = "Compra %d mejoras", icon = "⚡", need = { 6, 10, 15 }, egg = "Epic" },
+	{ id = "discover", text = "Descubre %d especies nuevas", icon = "📖", need = { 2, 3, 4 }, egg = "Mythic" },
+	{ id = "sell", text = "Vende %d mascotas o huevos", icon = "💰", need = { 15, 25, 40 }, egg = "Epic" },
+}
+local function weekId(): number
+	-- semanas que empiezan el lunes 00:00 UTC
+	return (os.time() - 345600) // 604800
+end
+function Service.weekEnds(): number
+	return (weekId() + 1) * 604800 + 345600
+end
+local function ensureWeeklyMissions(player: Player, p: Profile): any
+	local q = p :: any
+	local w = weekId()
+	if type(q.wmis) == "table" and q.wmis.week == w then
+		return q.wmis
+	end
+	local r = Random.new((player.UserId % 100000) * 7919 + w)
+	local cps = math.max(1, cpsOf(p))
+	local pool = table.clone(WEEKLY_POOL)
+	local list = {}
+	while #list < 3 and #pool > 0 do
+		local def = table.remove(pool, r:NextInteger(1, #pool))
+		local k = r:NextInteger(1, #def.need)
+		table.insert(list, {
+			id = def.id, icon = def.icon, text = string.format(def.text, def.need[k]), need = def.need[k], have = 0,
+			claimed = false, coins = math.floor((8000 * k + cps * 900 * k) / 10) * 10, egg = def.egg,
+		})
+	end
+	q.wmis = { week = w, list = list, ends = Service.weekEnds() }
+	return q.wmis
+end
+
 -- suma progreso a las misiones del tipo "id"
 local function missionEvent(player: Player, p: Profile, id: string, amount: number)
 	if payingMission or amount <= 0 then
 		return
+	end
+	-- también cuenta para las semanales
+	local wm = ensureWeeklyMissions(player, p)
+	for _, m in wm.list do
+		if m.id == id and not m.claimed and m.have < m.need then
+			m.have = math.min(m.need, m.have + amount)
+		end
 	end
 	local mis = ensureMissions(player, p)
 	local changed, finished = false, nil
@@ -1192,6 +1247,24 @@ local function openEgg(player: Player, p: Profile, id: string?)
 		end
 	end)
 end
+handlers.weeklyMission = function(player, p, msg)
+	local wm = ensureWeeklyMissions(player, p)
+	local i = tonumber(msg.i)
+	local m = i and wm.list[i]
+	if not m or m.claimed or m.have < m.need then return end
+	m.claimed = true
+	payingMission = true
+	addCoins(player, p, m.coins)
+	payingMission = false
+	local gotEgg = nil
+	if m.egg and #p.pets < Eco.MAX_ITEMS then
+		table.insert(p.pets, { id = newId(), r = m.egg, m = rollMutation(), egg = true })
+		gotEgg = m.egg
+	end
+	seasonXP(player, p, "chest")
+	notify(player, { kind = "wmisClaim", coins = m.coins, egg = gotEgg, text = m.text })
+end
+
 handlers.open = function(player, p, msg)
 	openEgg(player, p, if type(msg.id) == "string" then msg.id else nil)
 end
@@ -1658,7 +1731,7 @@ handlers.fuse = function(player, p, msg)
 	local info = Rarities.pet(r.id, k.sp)
 	notify(player, { kind = "fused", name = info.creature, sp = info.key, r = r.id, m = base.m, lv = k.lv })
 	if k.lv >= 3 then
-		announceRemote:FireAllClients(string.format("✨ %s fusionó un %s %s", player.DisplayName, info.creature, Eco.stars(k.lv)), r.id)
+		announceRemote:FireAllClients(string.format("%s fusionó un %s %s", player.DisplayName, info.creature, Eco.stars(k.lv)), r.id)
 	end
 end
 
@@ -1732,7 +1805,7 @@ handlers.rebirth = function(player, p, _msg)
 	if stats and stats:FindFirstChild("Renacer") then
 		(stats :: any).Renacer.Value = q.reb
 	end
-	announceRemote:FireAllClients(string.format("🌟 %s renació por %dª vez", player.DisplayName, q.reb), "Legendary")
+	announceRemote:FireAllClients(string.format("%s renació por %dª vez", player.DisplayName, q.reb), "Legendary")
 	notify(player, { kind = "rebirth", n = q.reb, mult = Eco.rebirthMult(q.reb), luck = Eco.rebirthLuck(q.reb) })
 end
 
@@ -2111,6 +2184,11 @@ local function grantProduct(player: Player, p: Profile, key: string): boolean
 			addSpecies(p, sp)
 			p.index[r] = math.max(1, p.index[r] or 0)
 			table.insert(got, { r = r, sp = sp, m = m })
+			local rr = Rarities.byId[r]
+			if rr and rr.tier >= 6 then
+				local info = Rarities.species(sp) :: any
+				announceRemote:FireAllClients(string.format("¡%s sacó %s %s del Huevo Supernova!", player.DisplayName, if info then info.creature else rr.name, rr.name), r)
+			end
 		end
 		notify(player, { kind = "nova", got = got })
 	elseif key == "hatch" then
@@ -2119,9 +2197,20 @@ local function grantProduct(player: Player, p: Profile, key: string): boolean
 		end
 		hatchTarget[player] = nil
 		notify(player, { kind = "shopGot", key = key })
+	elseif key == "hatchAll" then
+		local n = 0
+		while hatchNow(p, nil) do
+			n += 1
+			if n > 20 then break end
+		end
+		if n == 0 then
+			q.hatchTokens = (q.hatchTokens or 0) + 2
+		end
+		notify(player, { kind = "shopGot", key = key })
 	elseif key == "season" then
 		seasonOf(p).prem = true
 		notify(player, { kind = "seasonPrem" })
+		announceRemote:FireAllClients(string.format("%s desbloqueó el Pase Estelar Premium", player.DisplayName), "Mythic")
 	elseif key == "seasonLvl" then
 		local se = seasonOf(p)
 		local lvl, into, need = Eco.seasonLevel(se.xp)
@@ -2253,6 +2342,7 @@ local function onPlayerAdded(player: Player)
 	if not player.Parent then
 		return
 	end
+	ensureWeeklyMissions(player, p)
 	if p.day ~= today() then
 		p.day = today()
 		p.play = 0
@@ -2387,7 +2477,7 @@ local function tick()
 				sendState(player)
 			end
 		end
-		if now - s.waveStart >= Eco.WAVE_SECONDS then
+		if Eco.WAVES_ENABLED and now - s.waveStart >= Eco.WAVE_SECONDS then
 			local species = speciesOf(p)
 			local nextGoal: string? = nil
 			for _, ms in Eco.MILESTONES do
@@ -2468,6 +2558,63 @@ function Service.start()
 		while true do
 			task.wait(1)
 			tick()
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(12)
+			local list = Players:GetPlayers()
+			for _, pl in list do
+				local p = profiles[pl]
+				if p then
+					local n = 0
+					for _, other in list do
+						if other ~= pl then
+							local ok, yes = pcall(pl.IsFriendsWith, pl, other.UserId)
+							if ok and yes then n += 1 end
+						end
+					end
+					if (friendsOf[p] or 0) ~= n then
+						friendsOf[p] = n
+						if n > 0 then
+							notify(pl, { kind = "info", text = string.format("¡Bono de amigos! +%d%% monedas por jugar con %d amigo%s", math.min(n, 3) * 10, n, if n > 1 then "s" else "") })
+						end
+						syncAll(pl)
+					end
+				end
+			end
+		end
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(4)
+			for pl, p in profiles do
+				local head = pl.Character and pl.Character:FindFirstChild("Head")
+				if head and pass(p, "vip") and not head:FindFirstChild("VipTag") then
+					local bb = Instance.new("BillboardGui")
+					bb.Name = "VipTag"
+					bb.Size = UDim2.fromOffset(110, 34)
+					bb.StudsOffset = Vector3.new(0, 3.2, 0)
+					bb.MaxDistance = 90
+					bb.LightInfluence = 0
+					local t = Instance.new("TextLabel")
+					t.BackgroundColor3 = Color3.fromRGB(255, 185, 40)
+					t.Size = UDim2.fromScale(1, 1)
+					t.Text = "VIP"
+					t.Font = Enum.Font.FredokaOne
+					t.TextScaled = true
+					t.TextColor3 = Color3.new(1, 1, 1)
+					local c = Instance.new("UICorner")
+					c.CornerRadius = UDim.new(1, 0)
+					c.Parent = t
+					local st = Instance.new("UIStroke")
+					st.Color = Color3.fromRGB(28, 14, 48)
+					st.Thickness = 2
+					st.Parent = t
+					t.Parent = bb
+					bb.Parent = head
+				end
+			end
 		end
 	end)
 	task.spawn(function()

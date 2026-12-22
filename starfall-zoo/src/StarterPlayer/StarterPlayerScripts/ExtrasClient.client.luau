@@ -543,6 +543,23 @@ local function mainButton(parent: Instance, text: string, col: Color3, enabled: 
 	return b
 end
 
+local hudGui: Instance? = nil
+local function anyPanelOpen(): boolean
+	if openName ~= nil then return true end
+	hudGui = hudGui or pg:FindFirstChild("Hud")
+	if hudGui then
+		for _, c in (hudGui :: Instance):GetChildren() do
+			if c:IsA("Frame") and c.Visible and c.Name:match("Panel$") then return true end
+		end
+	end
+	local g = pg:FindFirstChild("Gacha")
+	if g then
+		for _, c in g:GetChildren() do
+			if c:IsA("GuiObject") and c.Visible then return true end
+		end
+	end
+	return false
+end
 local function rerender()
 	if openName then
 		local p = panels[openName]
@@ -721,7 +738,7 @@ social.render = function()
 		closeAll()
 	end)
 	-- tripulación
-	local rb = Kit.ribbon(cv, "TRIPULACIÓN  •  " .. #others, Color3.fromRGB(60, 140, 240), 330, 48)
+	local rb = Kit.ribbon(cv, "TRIPULACIÓN  ·  " .. #others, Color3.fromRGB(60, 140, 240), 330, 48)
 	rb.Position = UDim2.fromOffset(418, 0)
 	local list = Instance.new("ScrollingFrame")
 	list.BackgroundTransparency = 1
@@ -841,7 +858,7 @@ local function buyProduct(key: string, id: string?)
 		MarketplaceService:PromptProductPurchase(player, d.productId)
 	elseif IS_STUDIO then
 		act({ a = "devBuy", k = key, id = id })
-		toast("🧪 Compra de prueba en Studio (no se cobra nada)", BLUE)
+		toast("Compra de prueba en Studio (no se cobra nada)", BLUE)
 	else
 		toast("Esto llega muy pronto a la tienda", MUTED)
 	end
@@ -869,7 +886,7 @@ local function buyPass(ps: any)
 		MarketplaceService:PromptGamePassPurchase(player, ps.passId)
 	elseif IS_STUDIO then
 		act({ a = "devPass", id = ps.id })
-		toast("🧪 Pase de prueba en Studio (no se cobra nada)", BLUE)
+		toast("Pase de prueba en Studio (no se cobra nada)", BLUE)
 	else
 		toast("Este pase llega muy pronto", MUTED)
 	end
@@ -895,8 +912,8 @@ local PASS_ART: { [string]: { img: string, col: Color3, big: string } } = {
 	vip = { img = UiArt.crown, col = Color3.fromRGB(255, 190, 40), big = "VIP" },
 }
 local TABS = {
-	{ "top", "⭐ Destacado" }, { "passes", "💎 Pases" }, { "coins", "💰 Monedas" },
-	{ "nova", "🥚 Supernova" }, { "extra", "🧪 Extras" }, { "codes", "🎟 Códigos" },
+	{ "top", "Destacado" }, { "passes", "Pases" }, { "coins", "Monedas" },
+	{ "nova", "Supernova" }, { "extra", "Extras" }, { "codes", "Códigos" },
 }
 local GOLDC = Color3.fromRGB(255, 185, 50)
 local GREENC = Color3.fromRGB(60, 200, 110)
@@ -930,7 +947,7 @@ local function raysImg(parent: Instance, col: Color3, size: number, x: number, y
 	r.BackgroundTransparency = 1
 	r.Image = UiArt.rays
 	r.ImageColor3 = col
-	r.ImageTransparency = 0.35
+	r.ImageTransparency = 0.78
 	r.AnchorPoint = Vector2.new(0.5, 0.5)
 	r.Position = UDim2.fromOffset(x, y)
 	r.Size = UDim2.fromOffset(size, size)
@@ -942,7 +959,33 @@ local renderTab: { [string]: (Frame) -> () } = {}
 
 renderTab.top = function(area)
 	local bought = state and state.bought and (state.bought.starter or 0) > 0
+	local prem = state and state.season and state.season.prem
+	local passes = (state and state.passes) or {}
+	local function goTab(t: string)
+		shopTab = t
+		shop.render()
+	end
+	-- tarjeta chica de abajo
+	local function promo(x: number, col: Color3, img: string, title: string, sub: string, btnText: string, onClick: () -> (), burstText: string?)
+		local c = card(area, col, x, 292, 224, 196)
+		raysImg(c, Color3.fromRGB(255, 245, 210), 150, 112, 58)
+		local im = icon(c, img, 92, 66, 8)
+		Kit.sway(im, 7, 1.1 + x / 900)
+		txt(c, title, 19, 6, 98, 212, 24)
+		txt(c, sub, 12, 10, 122, 204, 30, Color3.fromRGB(255, 248, 230))
+		local bt = Kit.button(c, btnText, Color3.fromRGB(60, 200, 110), 17)
+		bt.Position = UDim2.fromOffset(22, 148)
+		bt.Size = UDim2.fromOffset(180, 44)
+		Kit.shine(bt, 1.4 + x / 500)
+		bt.Activated:Connect(onClick)
+		if burstText then
+			local bu = Kit.burst(area, burstText, Color3.fromRGB(255, 70, 110), 58)
+			bu.Position = UDim2.fromOffset(x + 172, 278)
+			Kit.sway(bu, 10, 0.55)
+		end
+	end
 	if not bought then
+		-- héroe: Pack de Inicio
 		local c = card(area, Color3.fromRGB(255, 150, 60), 0, 14, 694, 262)
 		Kit.stripes(c, 0.88, 44)
 		local rb = Kit.ribbon(area, "PACK DE INICIO", Color3.fromRGB(235, 70, 90), 300, 50)
@@ -955,7 +998,6 @@ renderTab.top = function(area)
 		local nb = Kit.burst(c, "DORADA", Color3.fromRGB(255, 200, 40), 78)
 		nb.Position = UDim2.fromOffset(166, 26)
 		Kit.sway(nb, 10, 0.6)
-		-- contenido del pack (lo que realmente trae)
 		local cps = (state and state.cps) or 0
 		local items = {
 			{ UiArt.paw, "Eclipantera Dorada", "Mascota Épica mutada" },
@@ -976,54 +1018,96 @@ renderTab.top = function(area)
 		end
 		txt(c, "Solo se puede comprar una vez", 14, 240, 196, 220, 40, Color3.fromRGB(255, 240, 220), Enum.TextXAlignment.Left)
 		priceButton(c, "starter", 470, 190, 200, 58)
+	elseif not prem then
+		-- héroe: Pase Estelar Premium con su premio final
+		local c = card(area, Color3.fromRGB(110, 80, 240), 0, 14, 694, 262)
+		Kit.stripes(c, 0.88, 44)
+		local rb = Kit.ribbon(area, "PASE ESTELAR PREMIUM", Color3.fromRGB(240, 160, 30), 340, 50)
+		rb.Position = UDim2.fromOffset(20, -6)
+		local st = Kit.stage(c, Color3.fromRGB(150, 90, 255))
+		st.Position = UDim2.fromOffset(16, 40)
+		st.Size = UDim2.fromOffset(210, 206)
+		local ring = Instance.new("UIStroke")
+		ring.Thickness = 4
+		ring.Color = Color3.new(1, 1, 1)
+		ring.Parent = st
+		Kit.rainbow(ring, 3)
+		local pv = petView(st, "Cosmic", 190)
+		pv.Position = UDim2.fromOffset(10, 8)
+		local nb = Kit.burst(c, "NV 30", Color3.fromRGB(255, 70, 110), 78)
+		nb.Position = UDim2.fromOffset(166, 26)
+		Kit.sway(nb, 10, 0.6)
+		local items = {
+			{ "Legendary_3", "Solicornio Dorado", "Nivel 10" },
+			{ "Mythic_2", "Grifostral Neón", "Nivel 20" },
+			{ "Cosmic", "Galaxifénix Cósmico", "Nivel 30" },
+		}
+		for i, it in items do
+			local bx = Kit.bevel(c, Color3.fromRGB(60, 40, 140), true)
+			bx.ImageTransparency = 0.25
+			bx.Position = UDim2.fromOffset(240, 36 + (i - 1) * 54)
+			bx.Size = UDim2.fromOffset(436, 50)
+			local pv2 = petView(bx, it[1], 48)
+			pv2.Position = UDim2.fromOffset(6, 1)
+			txt(bx, it[2], 17, 60, 4, 260, 24, Color3.fromRGB(255, 240, 180), Enum.TextXAlignment.Left)
+			txt(bx, it[3], 12, 60, 26, 200, 18, Color3.fromRGB(220, 210, 255), Enum.TextXAlignment.Left)
+		end
+		txt(c, "+ todos los premios dorados de los 30 niveles", 13, 240, 200, 220, 44, Color3.fromRGB(255, 240, 220), Enum.TextXAlignment.Left)
+		priceButton(c, "season", 470, 196, 200, 54)
 	else
-		local c = card(area, Color3.fromRGB(90, 70, 170), 0, 14, 694, 140)
-		icon(c, UiArt.gift, 110, 18, 14)
-		txt(c, "¡Gracias por apoyar Starfall Zoo!", 24, 140, 24, 530, 34)
-		txt(c, "Tu Pack de Inicio ya es tuyo. Mira el Pase Estelar y los pases para ir aún más rápido.", 15, 140, 66, 530, 50, Color3.fromRGB(230, 225, 255))
+		-- héroe: Huevo Supernova (o monedas donde no se permite lo aleatorio)
+		local c = card(area, Color3.fromRGB(230, 80, 180), 0, 14, 694, 262)
+		Kit.stripes(c, 0.88, 44)
+		local rb = Kit.ribbon(area, if novaAllowed then "HUEVO SUPERNOVA" else "BÓVEDA DE MONEDAS", Color3.fromRGB(120, 80, 240), 320, 50)
+		rb.Position = UDim2.fromOffset(20, -6)
+		local st = Kit.stage(c, Color3.fromRGB(220, 90, 210))
+		st.Position = UDim2.fromOffset(16, 40)
+		st.Size = UDim2.fromOffset(210, 206)
+		local eg = icon(st, if novaAllowed then UiArt.eggMythic else UiArt.coins, 160, 25, 23)
+		Kit.sway(eg, 7, 1.1)
+		if novaAllowed then
+			for i, o in Eco.NOVA_ODDS do
+				local r = Rarities.byId[o.r]
+				local row = Kit.bevel(c, r.color:Lerp(Color3.new(0, 0, 0), 0.25), true)
+				row.Position = UDim2.fromOffset(240, 30 + (i - 1) * 32)
+				row.Size = UDim2.fromOffset(436, 30)
+				txt(row, r.name, 15, 12, 2, 200, 22, Color3.new(1, 1, 1), Enum.TextXAlignment.Left)
+				local pct = math.floor(o.chance * 1000 + 0.5) / 10
+				txt(row, (if pct % 1 == 0 then string.format("%d", pct) else string.format("%.1f", pct)) .. "%", 15, 300, 2, 120, 22, Color3.fromRGB(255, 240, 160), Enum.TextXAlignment.Right)
+			end
+			priceButton(c, "nova1", 240, 196, 210, 54, "x1  ")
+			priceButton(c, "nova3", 466, 196, 210, 54, "x3  ")
+		else
+			local cps = (state and state.cps) or 0
+			txt(c, "★ " .. Eco.format(Eco.coinPack("coins_l", cps)), 40, 240, 60, 436, 60, Color3.fromRGB(255, 235, 120))
+			txt(c, "Lo que tu corral produce en 4 horas", 15, 240, 124, 436, 30)
+			priceButton(c, "coins_l", 340, 190, 240, 58)
+		end
 	end
-	local y = if bought then 170 else 292
-	local h = 488 - y
-	-- Pase Estelar
-	local pc = card(area, Color3.fromRGB(120, 90, 255), 0, y, 342, h)
-	raysImg(pc, Color3.fromRGB(255, 220, 120), 200, 80, h / 2)
-	icon(pc, UiArt.pass, 120, 20, h / 2 - 60)
-	txt(pc, "PASE ESTELAR", 22, 140, 14, 190, 30)
-	txt(pc, "30 niveles de premios. ¡Premium trae un Galaxifénix Cósmico!", 13, 140, 46, 190, 54, Color3.fromRGB(235, 230, 255))
-	local vb = Kit.button(pc, "VER PASE", Color3.fromRGB(255, 185, 50), 18)
-	vb.Position = UDim2.fromOffset(150, h - 66)
-	vb.Size = UDim2.fromOffset(170, 52)
-	Kit.shine(vb, 1.6)
-	vb.Activated:Connect(function()
-		openPanel("season")
-	end)
-	-- Supernova (o monedas donde no se permite lo aleatorio)
-	if novaAllowed then
-		local nc = card(area, Color3.fromRGB(230, 80, 180), 352, y, 342, h)
-		raysImg(nc, Color3.fromRGB(255, 200, 255), 200, 80, h / 2)
-		local eg = icon(nc, UiArt.eggMythic, 110, 24, h / 2 - 55)
-		Kit.sway(eg, 6, 1.2)
-		txt(nc, "HUEVO SUPERNOVA", 20, 140, 14, 190, 30)
-		txt(nc, "Siempre Épica o mejor. Probabilidades a la vista.", 13, 140, 46, 190, 54, Color3.fromRGB(255, 230, 250))
-		local nb = Kit.button(nc, "VER HUEVO", Color3.fromRGB(255, 185, 50), 18)
-		nb.Position = UDim2.fromOffset(150, h - 66)
-		nb.Size = UDim2.fromOffset(170, 52)
-		nb.Activated:Connect(function()
-			shopTab = "nova"
-			shop.render()
-		end)
+	-- fila de abajo: siempre 3 tarjetas grandes
+	local cards = {}
+	if bought and prem then
+		-- ya tiene ambos: muestra el pase igual para ir a reclamar
+		table.insert(cards, { Color3.fromRGB(110, 80, 240), UiArt.pass, "Pase Estelar", "Reclama tus premios", "VER PASE", function() openPanel("season") end, nil })
+	elseif bought then
+		table.insert(cards, { Color3.fromRGB(240, 150, 40), UiArt.coins, "Monedas", "Paquetes que crecen contigo", "VER", function() goTab("coins") end, nil })
 	else
-		local mc = card(area, Color3.fromRGB(240, 170, 40), 352, y, 342, h)
-		icon(mc, UiArt.coins, 110, 24, h / 2 - 55)
-		txt(mc, "MONEDAS", 22, 140, 14, 190, 30)
-		txt(mc, "Paquetes que crecen con tu corral.", 13, 140, 46, 190, 54)
-		local mb = Kit.button(mc, "VER", Color3.fromRGB(60, 200, 110), 18)
-		mb.Position = UDim2.fromOffset(150, h - 66)
-		mb.Size = UDim2.fromOffset(170, 52)
-		mb.Activated:Connect(function()
-			shopTab = "coins"
-			shop.render()
-		end)
+		table.insert(cards, { Color3.fromRGB(110, 80, 240), UiArt.pass, "Pase Estelar", "Galaxifénix en el nivel 30", "VER PASE", function() openPanel("season") end, "30" })
+	end
+	if novaAllowed and not (bought and prem) then
+		table.insert(cards, { Color3.fromRGB(230, 80, 180), UiArt.eggMythic, "Huevo Supernova", "Siempre Épica o mejor", "VER HUEVO", function() goTab("nova") end, "ÉPICA+" })
+	else
+		table.insert(cards, { Color3.fromRGB(240, 130, 40), UiArt.bolt, "Nacer ya", "Tus huevos nacen al instante", "VER", function() goTab("extra") end, "" })
+	end
+	if not passes.vip then
+		table.insert(cards, { Color3.fromRGB(240, 170, 30), UiArt.crown, "VIP Estelar", "+25% monedas y giro diario", "VER", function() goTab("passes") end, "VIP" })
+	elseif not passes.luck then
+		table.insert(cards, { Color3.fromRGB(60, 190, 110), UiArt.dice, "Suerte x2", "Meteoritos más raros", "VER", function() goTab("passes") end, "x2" })
+	else
+		table.insert(cards, { Color3.fromRGB(70, 190, 120), UiArt.potionMoney, "Pociones", "3 de dinero + 3 de suerte", "VER", function() goTab("extra") end, nil })
+	end
+	for i, cd in cards do
+		promo((i - 1) * 235, cd[1], cd[2], cd[3], cd[4], cd[5], cd[6], nil)
 	end
 end
 
@@ -1058,7 +1142,7 @@ renderTab.passes = function(area)
 		txt(c, ps.desc, 13, 12, 106, 200, 44, Color3.fromRGB(255, 250, 235))
 		local btn: ImageButton
 		if owned then
-			btn = Kit.button(c, "✔ TUYO", Color3.fromRGB(70, 150, 95), 18)
+			btn = Kit.button(c, "TUYO", Color3.fromRGB(70, 150, 95), 18)
 		else
 			btn = Kit.button(c, "R$ " .. passRobux(ps), GREENC, 20)
 			Kit.shine(btn, 1.6)
@@ -1215,7 +1299,7 @@ end
 
 shop.render = function()
 	local cv = canvasOf(shop)
-	shop.sub.Text = "Los pases duran para siempre • todo lo que compras apoya el juego"
+	shop.sub.Text = "Pases, monedas y huevos especiales"
 	local want = player:GetAttribute("ShopTab")
 	if type(want) == "string" then
 		shopTab = want
@@ -1227,9 +1311,14 @@ shop.render = function()
 		if t[1] == "nova" and not novaAllowed then continue end
 		n += 1
 		local sel = shopTab == t[1]
-		local b = Kit.button(cv, t[2], if sel then GOLDC else Color3.fromRGB(90, 76, 150), 17)
+		local b, bl = Kit.button(cv, t[2], if sel then GOLDC else Color3.fromRGB(90, 76, 150), 17)
 		b.Position = UDim2.fromOffset(if sel then 6 else 0, (n - 1) * 70)
 		b.Size = UDim2.fromOffset(150, 62)
+		local TAB_ICON = { top = UiArt.gift, passes = UiArt.crown, coins = UiArt.coins, nova = UiArt.eggMythic, extra = UiArt.potionMoney, codes = UiArt.scroll }
+		local ti = icon(b, TAB_ICON[t[1]] or UiArt.gem, 40, 8, 9)
+		bl.Position = UDim2.fromOffset(46, 2)
+		bl.Size = UDim2.new(1, -54, 1, -10)
+		bl.TextXAlignment = Enum.TextXAlignment.Left
 		b.Activated:Connect(function()
 			shopTab = t[1]
 			shop.render()
@@ -1244,7 +1333,13 @@ shop.render = function()
 	;(renderTab[shopTab] or renderTab.top)(area)
 end
 local passBtn = railButton("Pases")
-passBtn.Activated:Connect(function() openPanel("passes") end)
+local passDot = dot(passBtn)
+passDot.Visible = true
+passDot.Text = "!"
+passBtn.Activated:Connect(function()
+	passDot.Visible = false
+	openPanel("passes")
+end)
 
 -- ===================================================================
 -- PASE ESTELAR: 30 niveles de premios (gratis arriba, premium abajo)
@@ -1299,7 +1394,7 @@ end
 sea.render = function()
 	local cv = canvasOf(sea)
 	local se, lvl, into, need = seasonInfo()
-	sea.sub.Text = Eco.SEASON.name .. " • termina en " .. timeLeftShort(Eco.SEASON.ends - os.time())
+	sea.sub.Text = Eco.SEASON.name .. " · termina en " .. timeLeftShort(Eco.SEASON.ends - os.time())
 	-- cabecera: nivel, barra y premium
 	local top = Kit.bevel(cv, Color3.fromRGB(70, 50, 140))
 	top.Size = UDim2.new(1, 0, 0, 92)
@@ -1423,7 +1518,7 @@ sea.render = function()
 				local lk = Kit.bevel(holder, Color3.fromRGB(40, 32, 70), true)
 				lk.Position = UDim2.fromOffset(78, -6)
 				lk.Size = UDim2.fromOffset(40, 40)
-				local lc = Kit.text(lk, "🔒", 20, Color3.new(1, 1, 1), 0)
+				local lc = Kit.text(lk, "", 20, Color3.new(1, 1, 1), 0)
 				lc.Size = UDim2.new(1, 0, 1, -4)
 			elseif can then
 				Kit.shine(btn, 0.8)
@@ -1466,7 +1561,7 @@ seaBtn.Activated:Connect(function() openPanel("season") end)
 -- ===================================================================
 -- LOGROS
 -- ===================================================================
-local achP = makePanel("ach", "🏅 Logros", Color3.fromRGB(230, 150, 30))
+local achP = makePanel("ach", "Logros", Color3.fromRGB(230, 150, 30))
 local function prizeText(a: any): string
 	local parts = {}
 	if a.coins then table.insert(parts, "★" .. Eco.format(a.coins)) end
@@ -1497,7 +1592,7 @@ achP.render = function()
 	for _, x in Eco.ACHIEVEMENTS do
 		if (state.ach or {})[x.id] then done += 1 end
 	end
-	achP.sub.Text = "Cada logro da un premio  •  ¡complétalos todos!"
+	achP.sub.Text = "Cada logro da un premio  ·  ¡complétalos todos!"
 	-- barra general
 	local top = Kit.bevel(cv, Color3.fromRGB(70, 50, 130), true)
 	top.Size = UDim2.new(1, 0, 0, 56)
@@ -1559,8 +1654,7 @@ achP.render = function()
 		local st = Kit.stage(c, col)
 		st.Position = UDim2.fromOffset(10, 10)
 		st.Size = UDim2.fromOffset(72, 72)
-		local ic = Kit.text(st, x.icon, 38, Color3.new(1, 1, 1), 0)
-		ic.Size = UDim2.fromScale(1, 1)
+		local ic = Kit.icon(st, x.icon, 56)
 		if ready then Kit.sway(ic, 12, 0.4) end
 		local n = Kit.text(c, x.name, 18, Color3.new(1, 1, 1), 2)
 		n.Position = UDim2.fromOffset(90, 10)
@@ -1576,7 +1670,7 @@ achP.render = function()
 		d.TextWrapped = true
 		d.TextXAlignment = Enum.TextXAlignment.Left
 		d.TextYAlignment = Enum.TextYAlignment.Top
-		local pz = Kit.text(c, "🎁 " .. prizeText(x), 13, Color3.fromRGB(255, 235, 140), 1.5)
+		local pz = Kit.text(c, "" .. prizeText(x), 13, Color3.fromRGB(255, 235, 140), 1.5)
 		pz.Position = UDim2.fromOffset(90, 64)
 		pz.Size = UDim2.new(1, -100, 0, 16)
 		pz.TextXAlignment = Enum.TextXAlignment.Left
@@ -1592,7 +1686,7 @@ achP.render = function()
 		local nt = Kit.text(tr, string.format("%s / %s", Eco.format(math.min(have, x.goal)), Eco.format(x.goal)), 14, Color3.new(1, 1, 1), 2)
 		nt.Size = UDim2.new(1, 0, 1, -5)
 		nt.ZIndex = 3
-		local btn = Kit.button(c, if claimed then "✔ LISTO" elseif ready then "¡RECLAMAR!" else "EN CAMINO", if claimed then Color3.fromRGB(70, 150, 95) elseif ready then Color3.fromRGB(60, 205, 105) else Color3.fromRGB(80, 72, 120), 18)
+		local btn = Kit.button(c, if claimed then "LISTO" elseif ready then "¡RECLAMAR!" else "EN CAMINO", if claimed then Color3.fromRGB(70, 150, 95) elseif ready then Color3.fromRGB(60, 205, 105) else Color3.fromRGB(80, 72, 120), 18)
 		btn.Position = UDim2.fromOffset(10, 128)
 		btn.Size = UDim2.new(1, -20, 0, 54)
 		if ready then
@@ -1886,7 +1980,7 @@ end
 -- ===================================================================
 -- INTERCAMBIO
 -- ===================================================================
-local trade = makePanel("trade", "🤝 Intercambio", GOLD, 900, 600)
+local trade = makePanel("trade", "Intercambio", GOLD, 900, 600)
 trade.body.Visible = false
 local tradeState: any = nil
 local myOffer: { string } = {}
@@ -1898,7 +1992,7 @@ local function petTile(parent: Instance, it: any, selected: boolean?, onClick: (
 	stroke(f, if it.m and Eco.MUT_BY_ID[it.m] then Eco.MUT_BY_ID[it.m].color else (r and r.color or MUTED), 2)
 	f.Parent = parent
 	if it.egg then
-		local e = label(f, "🥚", 38, TEXT)
+		local e = label(f, "", 38, TEXT)
 		e.Size = UDim2.new(1, 0, 0, 70)
 		e.TextXAlignment = Enum.TextXAlignment.Center
 	else
@@ -1958,7 +2052,7 @@ tradeArea.Parent = trade.frame
 local mineBox = gridBox(tradeArea, UDim2.fromOffset(0, 0), UDim2.new(0.5, -6, 0.5, -6), "Tú ofreces", GOLD)
 local theirsBox = gridBox(tradeArea, UDim2.new(0.5, 6, 0, 0), UDim2.new(0.5, -6, 0.5, -6), "Te ofrece", BLUE)
 local bagBox = gridBox(tradeArea, UDim2.new(0, 0, 0.5, 6), UDim2.new(1, 0, 0.5, -6), "Tu mochila (toca para ofrecer, máx. 6)", MUTED)
-local readyBtn = button(trade.footer, "✔ Listo", GREEN)
+local readyBtn = button(trade.footer, "Listo", GREEN)
 readyBtn.Size = UDim2.fromOffset(220, 48)
 readyBtn.TextSize = 20
 local cancelBtn = button(trade.footer, "Cancelar", RED, Color3.new(1, 1, 1))
@@ -1991,7 +2085,7 @@ trade.render = function()
 			if c:IsA("Frame") then c:Destroy() end
 		end
 	end
-	trade.sub.Text = "Con " .. tostring(tradeState.other) .. "  •  Si alguien cambia algo, los dos tienen que volver a poner Listo"
+	trade.sub.Text = "Con " .. tostring(tradeState.other) .. "  ·  Si alguien cambia algo, los dos tienen que volver a poner Listo"
 	local mineIds = {}
 	for _, it in tradeState.mine do
 		mineIds[it.id] = true
@@ -2006,8 +2100,8 @@ trade.render = function()
 	for _, it in tradeState.theirs do
 		petTile(theirsBox, it)
 	end
-	;((mineBox.Parent :: Frame):FindFirstChild("Title") :: TextLabel).Text = "Tú ofreces" .. (if tradeState.readyMe then "  ✔ LISTO" else "")
-	;((theirsBox.Parent :: Frame):FindFirstChild("Title") :: TextLabel).Text = tostring(tradeState.other) .. " ofrece" .. (if tradeState.readyThem then "  ✔ LISTO" else "")
+	;((mineBox.Parent :: Frame):FindFirstChild("Title") :: TextLabel).Text = "Tú ofreces" .. (if tradeState.readyMe then "  LISTO" else "")
+	;((theirsBox.Parent :: Frame):FindFirstChild("Title") :: TextLabel).Text = tostring(tradeState.other) .. " ofrece" .. (if tradeState.readyThem then "  LISTO" else "")
 	if state then
 		for _, pet in state.pets do
 			if tradeable(pet) and not mineIds[pet.id] then
@@ -2024,7 +2118,7 @@ trade.render = function()
 			end
 		end
 	end
-	readyBtn.Text = if tradeState.readyMe then "Esperando…" else "✔ Listo"
+	readyBtn.Text = if tradeState.readyMe then "Esperando…" else "Listo"
 	readyBtn.BackgroundColor3 = if tradeState.readyMe then Color3.fromRGB(70, 62, 110) else GREEN
 end
 
@@ -2042,7 +2136,7 @@ local reqText = label(req, "", 19, TEXT, Enum.Font.FredokaOne)
 reqText.Position = UDim2.fromOffset(16, 10)
 reqText.Size = UDim2.new(1, -32, 0, 50)
 reqText.TextXAlignment = Enum.TextXAlignment.Center
-local reqYes = button(req, "✔ Aceptar", GREEN)
+local reqYes = button(req, "Aceptar", GREEN)
 reqYes.Position = UDim2.new(0, 20, 1, -56)
 reqYes.Size = UDim2.new(0.5, -26, 0, 44)
 local reqNo = button(req, "No, gracias", Color3.fromRGB(70, 62, 110), TEXT)
@@ -2071,11 +2165,11 @@ podium.Visible = false
 corner(podium, 14)
 stroke(podium, Color3.fromRGB(255, 140, 60), 2)
 podium.Parent = gui
-local podTitle = label(podium, "💥 Quién más ayuda", 15, Color3.fromRGB(255, 170, 90), Enum.Font.FredokaOne)
+local podTitle = label(podium, "Quién más ayuda", 15, Color3.fromRGB(255, 170, 90), Enum.Font.FredokaOne)
 podTitle.Position = UDim2.fromOffset(12, 6)
 podTitle.Size = UDim2.new(1, -24, 0, 20)
 local podRows: { TextLabel } = {}
-local MEDALS = { "🥇", "🥈", "🥉" }
+local MEDALS = { "", "", "" }
 for i = 1, 3 do
 	local l = label(podium, "", 15, TEXT, Enum.Font.FredokaOne)
 	l.Position = UDim2.fromOffset(12, 6 + i * 26)
@@ -2137,15 +2231,15 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 	local kind = n.kind
 	if kind == "fused" then
 		local r = Rarities.byId[n.r]
-		bigModal("✨ ¡Fusión!", {
+		bigModal("¡Fusión!", {
 			string.format("%s ahora es %s", n.name, Eco.stars(n.lv)),
 			string.format("Produce x%s más y es más grande", tostring(Eco.STAR_MULT[n.lv] or 1)),
 		}, "¡Genial!", if r then r.color else PINK)
 	elseif kind == "equipped" then
-		toast("🐾 " .. n.name .. " ahora te acompaña", BLUE)
+		toast("" .. n.name .. " ahora te acompaña", BLUE)
 	elseif kind == "rebirth" then
 		closeAll()
-		bigModal("🌟 ¡Renaciste!", {
+		bigModal("¡Renaciste!", {
 			string.format("Renacer %d", n.n),
 			string.format("Monedas x%s para siempre", tostring(n.mult)),
 			string.format("Suerte x%s para siempre", tostring(n.luck)),
@@ -2154,23 +2248,23 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 		toast(n.text, if n.ok then GREEN else RED, n.ok)
 		if n.ok and codeBox then codeBox.Text = "" end
 	elseif kind == "ach" then
-		toast(string.format("%s Logro «%s» reclamado", n.icon or "🏅", n.name), GOLD, true)
+		toast(string.format("%s Logro «%s» reclamado", n.icon or "", n.name), GOLD, true)
 	elseif kind == "liked" then
 		toast(string.format("❤ ¡A %s le gusta tu corral! (%d)", n.name, n.likes), PINK, true)
 	elseif kind == "likeSent" then
 		toast("❤ Le diste me gusta al corral de " .. n.name, PINK)
 	elseif kind == "eventEgg" then
-		toast("🎁 ¡" .. Eco.EVENT.name .. " a tu mochila! Ponlo en una incubadora", Eco.EVENT.color, true)
+		toast("¡" .. Eco.EVENT.name .. " a tu mochila! Ponlo en una incubadora", Eco.EVENT.color, true)
 	elseif kind == "pass" then
-		toast("💎 ¡Gracias! Ya tienes " .. n.name, GREEN, true)
+		toast("¡Gracias! Ya tienes " .. n.name, GREEN, true)
 	elseif kind == "shopGot" then
 		if n.key ~= "starter" then
 			local d = Eco.PRODUCTS[n.key]
 			local extra = if n.coins and n.coins > 0 then "  +★" .. Eco.format(n.coins) else ""
-			toast("💎 ¡Gracias! " .. (if d then d.name else "Compra") .. extra, GREEN, true)
+			toast("¡Gracias! " .. (if d then d.name else "Compra") .. extra, GREEN, true)
 		end
 	elseif kind == "seasonUp" then
-		toast("⭐ ¡Pase Estelar nivel " .. tostring(n.lvl) .. "! Tienes premios para reclamar", Color3.fromRGB(150, 120, 255), true)
+		toast("¡Pase Estelar nivel " .. tostring(n.lvl) .. "! Tienes premios para reclamar", Color3.fromRGB(150, 120, 255), true)
 	elseif kind == "seasonPrem" then
 		bigModal("★ ¡Pase Estelar Premium!", { "Ya puedes reclamar todos los premios dorados", "¡Gracias por apoyar el juego!" }, "¡Vamos!", GOLD)
 		if openName ~= "season" then openPanel("season") end
@@ -2180,17 +2274,17 @@ notifyRemote.OnClientEvent:Connect(function(n: any)
 			if n.coins and n.coins > 0 then table.insert(parts, "+★" .. Eco.format(n.coins)) end
 			if n.egg then table.insert(parts, "Huevo " .. Rarities.byId[n.egg].name) end
 			if n.potion then table.insert(parts, "poción") end
-			toast("⭐ Pase nivel " .. tostring(n.l) .. ": " .. table.concat(parts, " • "), GOLD)
+			toast("Pase nivel " .. tostring(n.l) .. ": " .. table.concat(parts, " · "), GOLD)
 		end
 	elseif kind == "seasonAll" then
-		toast(string.format("⭐ Reclamaste %d premios del Pase%s", n.n, if n.coins > 0 then "  +★" .. Eco.format(n.coins) else ""), GOLD, true)
+		toast(string.format("Reclamaste %d premios del Pase%s", n.n, if n.coins > 0 then "  +★" .. Eco.format(n.coins) else ""), GOLD, true)
 	elseif kind == "tip" then
-		toast("📸 Un turista dejó una propina: ★" .. Eco.format(n.coins), GOLD)
+		toast("Un turista dejó una propina: ★" .. Eco.format(n.coins), GOLD)
 	elseif kind == "info" then
 		toast(n.text, BLUE)
 	elseif kind == "tradeReq" then
 		reqFrom = n.from
-		reqText.Text = string.format("🤝 %s quiere intercambiar contigo", n.name)
+		reqText.Text = string.format("%s quiere intercambiar contigo", n.name)
 		req.Visible = true
 		reqToken += 1
 		local my = reqToken
@@ -2224,7 +2318,7 @@ task.spawn(function()
 	while true do
 		task.wait(30)
 		if openName == "event" then
-			evP.sub.Text = "Solo por tiempo limitado • Termina en " .. timeLeft(Eco.EVENT.ends - os.time())
+			evP.sub.Text = "Solo por tiempo limitado · Termina en " .. timeLeft(Eco.EVENT.ends - os.time())
 		end
 		if evBtn and not Eco.eventActive(os.time()) then
 			evBtn:Destroy()
@@ -2236,6 +2330,7 @@ end)
 -- Aviso suave del Pack de Inicio: una sola vez por partida, tras unos minutos jugando,
 -- solo si no lo tiene y no hay ningún panel abierto. Se cierra solo.
 task.spawn(function()
+	if true then return end -- la vitrina de ofertas ya muestra el pack: este aviso sobraba
 	task.wait(if RunService:IsStudio() then 20 else 300)
 	for _ = 1, 60 do
 		if state and openName == nil and (state.tut or 1) > #Eco.TUTORIAL then break end
@@ -2297,3 +2392,486 @@ task.spawn(function()
 		end
 	end)
 end)
+
+-- ===================================================================
+-- VITRINA DE OFERTAS (arriba a la izquierda): va mostrando lo que hay en la Tienda Estelar.
+-- Siempre lleva a la tienda; nunca compra sola. Se puede ocultar con la X.
+-- ===================================================================
+local offerHidden = false
+local offerIdx = 0
+local forcedOffer: string? = nil
+local lastBagNag = -1e9
+local offerCard = Instance.new("Frame")
+offerCard.Name = "OfferCard"
+offerCard.BackgroundTransparency = 1
+offerCard.AnchorPoint = Vector2.new(1, 0)
+offerCard.Position = UDim2.new(1, -16, 0, 70)
+offerCard.Size = UDim2.fromOffset(250, 100)
+offerCard.Visible = false
+offerCard.Parent = gui
+local function offerList(): { any }
+	local list = {}
+	if not state then return list end
+	local bought = state.bought or {}
+	local passes = state.passes or {}
+	if forcedOffer == "bag" and not passes.bag then
+		table.insert(list, { key = "bag", tab = "passes", img = UiArt.bag, col = Color3.fromRGB(200, 90, 220), t = "¡Mochila llena!", s = "Mochila gigante: +30 espacios", burst = "+30" })
+	end
+	if (bought.starter or 0) == 0 then
+		table.insert(list, { key = "starter", tab = "top", img = UiArt.gift, col = Color3.fromRGB(255, 140, 50), t = "Pack de Inicio", s = "Eclipantera Dorada y más", burst = "x1" })
+	end
+	if not (state.season and state.season.prem) then
+		table.insert(list, { key = "season", panel = "season", img = UiArt.pass, col = Color3.fromRGB(120, 90, 255), t = "Pase Estelar", s = "Premio final: Galaxifénix", burst = "30" })
+	end
+	if novaAllowed then
+		table.insert(list, { key = "nova", tab = "nova", img = UiArt.eggMythic, col = Color3.fromRGB(230, 80, 180), t = "Huevo Supernova", s = "Siempre Épica o mejor", burst = "ÉPICA+" })
+	end
+	if not passes.vip then
+		table.insert(list, { key = "vip", tab = "passes", img = UiArt.crown, col = Color3.fromRGB(240, 170, 30), t = "VIP Estelar", s = "+25% monedas para siempre", burst = "VIP" })
+	end
+	if not passes.luck then
+		table.insert(list, { key = "luck", tab = "passes", img = UiArt.dice, col = Color3.fromRGB(60, 190, 110), t = "Suerte x2", s = "Meteoritos más raros siempre", burst = "x2" })
+	end
+	table.insert(list, { key = "coins", tab = "coins", img = UiArt.coins, col = Color3.fromRGB(240, 160, 40), t = "Monedas", s = "Paquetes que crecen contigo", burst = "★" })
+	return list
+end
+local function showOffer(o: any)
+	for _, c in offerCard:GetChildren() do
+		if not c:IsA("UIScale") then c:Destroy() end
+	end
+	local btn = Instance.new("ImageButton")
+	btn.BackgroundTransparency = 1
+	btn.Image = UiArt.bevel
+	btn.ImageColor3 = o.col
+	btn.ScaleType = Enum.ScaleType.Slice
+	btn.SliceCenter = Rect.new(32, 32, 96, 84)
+	btn.SliceScale = 0.5
+	btn.Size = UDim2.fromScale(1, 1)
+	btn:SetAttribute("Polished", true)
+	btn.Parent = offerCard
+	Kit.stripes(btn, 0.88, 32)
+	local r = Instance.new("ImageLabel")
+	r.BackgroundTransparency = 1
+	r.Image = UiArt.rays
+	r.ImageColor3 = Color3.fromRGB(255, 245, 200)
+	r.ImageTransparency = 0.45
+	r.AnchorPoint = Vector2.new(0.5, 0.5)
+	r.Position = UDim2.fromOffset(50, 48)
+	r.Size = UDim2.fromOffset(120, 120)
+	r.Parent = btn
+	TweenService:Create(r, TweenInfo.new(9, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 }):Play()
+	local im = icon(btn, o.img, 76, 12, 8)
+	Kit.sway(im, 8, 0.9)
+	local t1 = Kit.text(btn, o.t, 19, Color3.new(1, 1, 1), 2.2)
+	t1.Position = UDim2.fromOffset(94, 10)
+	t1.Size = UDim2.fromOffset(146, 24)
+	t1.TextXAlignment = Enum.TextXAlignment.Left
+	t1.TextScaled = true
+	local c1 = Instance.new("UITextSizeConstraint")
+	c1.MaxTextSize = 19
+	c1.Parent = t1
+	local t2 = Kit.text(btn, o.s, 12, Color3.fromRGB(255, 245, 225), 1.5)
+	t2.Position = UDim2.fromOffset(94, 34)
+	t2.Size = UDim2.fromOffset(146, 28)
+	t2.TextWrapped = true
+	t2.TextXAlignment = Enum.TextXAlignment.Left
+	local vb = Kit.bevel(btn, Color3.fromRGB(60, 200, 110), true)
+	vb.Position = UDim2.fromOffset(94, 62)
+	vb.Size = UDim2.fromOffset(90, 30)
+	local vt = Kit.text(vb, "VER", 15, Color3.new(1, 1, 1), 2)
+	vt.Size = UDim2.new(1, 0, 1, -4)
+	Kit.shine(btn, 2)
+	local bu = Kit.burst(offerCard, o.burst, Color3.fromRGB(255, 70, 110), 46)
+	bu.Position = UDim2.fromOffset(212, -14)
+	Kit.sway(bu, 12, 0.5)
+	local x = Kit.button(offerCard, "X", Color3.fromRGB(90, 76, 150), 13)
+	x.Position = UDim2.fromOffset(196, 64)
+	x.Size = UDim2.fromOffset(44, 30)
+	x.Activated:Connect(function()
+		offerHidden = true
+		offerCard.Visible = false
+	end)
+	btn.Activated:Connect(function()
+		if o.key == "bag" then forcedOffer = nil end
+		if o.panel then
+			openPanel(o.panel)
+		else
+			player:SetAttribute("ShopTab", o.tab)
+			passDot.Visible = false
+			openPanel("passes")
+		end
+	end)
+	local u = offerCard:FindFirstChild("Pop") :: UIScale?
+	if not u then
+		local nu = Instance.new("UIScale")
+		nu.Name = "Pop"
+		nu.Parent = btn
+		u = nu
+	end
+end
+task.spawn(function()
+	task.wait(8)
+	while true do
+		local list = offerList()
+		local playing = state and (state.tut or 1) > #Eco.TUTORIAL
+		if offerHidden or #list == 0 or not playing then
+			offerCard.Visible = false
+		else
+			offerIdx = (offerIdx % #list) + 1
+			if forcedOffer then offerIdx = 1 end
+			showOffer(list[offerIdx])
+			offerCard.Visible = not anyPanelOpen()
+		end
+		for _ = 1, 14 do
+			task.wait(0.5)
+			offerCard.Visible = offerCard.Visible and not anyPanelOpen() and not offerHidden
+			if forcedOffer and offerIdx ~= 1 then break end
+		end
+	end
+end)
+-- mochila llena: la vitrina muestra la Mochila gigante (como mucho cada 10 min)
+stateRemote.OnClientEvent:Connect(function(st: any)
+	if st.bag and st.bagCap and st.bag >= st.bagCap and not (st.passes and st.passes.bag) and os.clock() - lastBagNag > 600 then
+		lastBagNag = os.clock()
+		forcedOffer = "bag"
+		offerHidden = false
+		offerIdx = 0
+	end
+end)
+
+-- botón "+" junto a tus monedas: lleva a los paquetes de monedas
+task.spawn(function()
+	local hud = pg:WaitForChild("Hud", 30)
+	local pill = hud and hud:WaitForChild("CoinPill", 30) :: GuiObject?
+	if not pill then return end
+	local b = Kit.button(pill, "+", Color3.fromRGB(60, 200, 110), 26)
+	b.Name = "BuyCoins"
+	b.AnchorPoint = Vector2.new(1, 0.5)
+	b.Position = UDim2.new(1, -8, 0.5, 0)
+	b.Size = UDim2.fromOffset(44, 44)
+	b.ZIndex = 5
+	Kit.shine(b, 2.5)
+	b.Activated:Connect(function()
+		player:SetAttribute("ShopTab", "coins")
+		passDot.Visible = false
+		openPanel("passes")
+	end)
+end)
+
+-- ===================================================================
+-- BARRA DE INCUBADORAS (arriba al centro): cada huevo incubando con su tiempo
+-- y un botón para que nazca ya. Con 2 o más, también "Nacer todos".
+-- ===================================================================
+local incBar = Instance.new("Frame")
+incBar.Name = "IncubatorBar"
+incBar.BackgroundTransparency = 1
+incBar.AnchorPoint = Vector2.new(0.5, 0)
+incBar.Position = UDim2.new(0.5, 0, 0, 48)
+incBar.Size = UDim2.fromOffset(10, 132)
+incBar.AutomaticSize = Enum.AutomaticSize.X
+incBar.Parent = gui
+local incTimers: { { label: TextLabel, fill: GuiObject, at: number, total: number } } = {}
+local function mmssShort(sec: number): string
+	sec = math.max(0, math.floor(sec))
+	if sec >= 3600 then
+		return string.format("%d:%02d:%02d", sec // 3600, (sec % 3600) // 60, sec % 60)
+	end
+	return string.format("%d:%02d", sec // 60, sec % 60)
+end
+-- Bandeja de incubadoras: un hueco por huevo con su barra de tiempo y su botón.
+local function rebuildIncBar()
+	for _, c in incBar:GetChildren() do
+		c:Destroy()
+	end
+	table.clear(incTimers)
+	if not state or not state.pets then return end
+	local eggs = {}
+	for _, it in state.pets do
+		if it.egg and it.placed and not it.hatching then
+			table.insert(eggs, it)
+		end
+	end
+	if #eggs == 0 then return end
+	table.sort(eggs, function(x, y) return (x.hatchAt or 0) < (y.hatchAt or 0) end)
+	local waiting = 0
+	for _, it in eggs do
+		if not it.ready then waiting += 1 end
+	end
+	local SLOT_W = 128
+	local extra = if waiting >= 2 then 150 else 0
+	local trayW = 16 + #eggs * (SLOT_W + 8) + extra
+	local tray = Kit.bevel(incBar, Color3.fromRGB(34, 26, 66))
+	tray.Size = UDim2.fromOffset(trayW, 142)
+	-- pestaña con el título
+	local tab = Kit.bevel(incBar, Color3.fromRGB(240, 150, 40), true)
+	tab.Position = UDim2.fromOffset(14, -14)
+	tab.Size = UDim2.fromOffset(150, 28)
+	tab.ZIndex = 3
+	local tt = Kit.text(tab, "INCUBADORAS", 14, Color3.new(1, 1, 1), 2)
+	tt.Size = UDim2.new(1, 0, 1, -3)
+	tt.ZIndex = 4
+	for i, it in eggs do
+		local r = Rarities.byId[it.r]
+		local ready = it.ready == true
+		local x = 12 + (i - 1) * (SLOT_W + 8)
+		local slot = Kit.bevel(tray, if ready then Color3.fromRGB(46, 120, 70) else Color3.fromRGB(52, 42, 96), true)
+		slot.Position = UDim2.fromOffset(x, 14)
+		slot.Size = UDim2.fromOffset(SLOT_W, 108)
+		local img = (UiArt :: any)["egg" .. tostring(it.r)] or UiArt.egg
+		local ic = icon(slot, img, 46, 8, 8)
+		if img == UiArt.egg and r then ic.ImageColor3 = r.color end
+		local nm = Kit.text(slot, r and r.name or "", 12, (r and r.color or Color3.new(1, 1, 1)):Lerp(Color3.new(1, 1, 1), 0.45), 1.6)
+		nm.Position = UDim2.fromOffset(56, 10)
+		nm.Size = UDim2.fromOffset(66, 16)
+		nm.TextXAlignment = Enum.TextXAlignment.Left
+		nm.TextScaled = true
+		if ready then
+			Kit.sway(ic, 5, 0.9)
+			local t = Kit.text(slot, "¡Listo!", 18, Color3.fromRGB(170, 255, 190), 2)
+			t.Position = UDim2.fromOffset(56, 28)
+			t.Size = UDim2.fromOffset(66, 22)
+			t.TextXAlignment = Enum.TextXAlignment.Left
+			local ob = Kit.button(slot, "ABRIR", Color3.fromRGB(60, 200, 110), 16)
+			ob.Position = UDim2.fromOffset(6, 62)
+			ob.Size = UDim2.fromOffset(SLOT_W - 12, 40)
+			local id = it.id
+			ob.Activated:Connect(function()
+				act({ a = "open", id = id })
+			end)
+		else
+			local t = Kit.text(slot, "", 18, Color3.new(1, 1, 1), 2)
+			t.Position = UDim2.fromOffset(56, 28)
+			t.Size = UDim2.fromOffset(66, 22)
+			t.TextXAlignment = Enum.TextXAlignment.Left
+			-- barra del tiempo
+			local track = Instance.new("Frame")
+			track.BackgroundColor3 = Color3.fromRGB(22, 16, 44)
+			track.BorderSizePixel = 0
+			track.Position = UDim2.fromOffset(8, 56)
+			track.Size = UDim2.new(1, -16, 0, 6)
+			track.Parent = slot
+			local tc = Instance.new("UICorner")
+			tc.CornerRadius = UDim.new(1, 0)
+			tc.Parent = track
+			local fill = Instance.new("Frame")
+			fill.BackgroundColor3 = Color3.fromRGB(255, 190, 60)
+			fill.BorderSizePixel = 0
+			fill.Size = UDim2.fromScale(0, 1)
+			fill.Parent = track
+			tc:Clone().Parent = fill
+			local total = (r and Eco.INCUBATE[r.tier]) or 60
+			table.insert(incTimers, { label = t, fill = fill, at = it.hatchAt or 0, total = total })
+			local tokens = state.hatchTokens or 0
+			local b = Kit.button(slot, if tokens > 0 then "USAR (" .. tokens .. ")" else "NACER YA", Color3.fromRGB(240, 130, 40), 15)
+			b.Position = UDim2.fromOffset(6, 66)
+			b.Size = UDim2.fromOffset(SLOT_W - 12, 38)
+			local id = it.id
+			b.Activated:Connect(function()
+				if (state.hatchTokens or 0) > 0 then
+					act({ a = "hatchToken", id = id })
+				else
+					buyProduct("hatch", id)
+				end
+			end)
+			if tokens == 0 then
+				local pr = Kit.bevel(slot, Color3.fromRGB(60, 200, 110), true)
+				pr.AnchorPoint = Vector2.new(0.5, 0)
+				pr.Position = UDim2.new(0.5, 0, 1, -8)
+				pr.Size = UDim2.fromOffset(58, 24)
+				pr.ZIndex = 3
+				local pt = Kit.text(pr, "R$" .. robuxOf("hatch"), 12, Color3.new(1, 1, 1), 1.6)
+				pt.Size = UDim2.new(1, 0, 1, -2)
+				pt.ZIndex = 4
+			end
+		end
+	end
+	if waiting >= 2 then
+		local x = 12 + #eggs * (SLOT_W + 8)
+		local b, bl = Kit.button(tray, "NACER\nTODOS", Color3.fromRGB(235, 80, 140), 17)
+		b.Position = UDim2.fromOffset(x, 14)
+		b.Size = UDim2.fromOffset(138, 108)
+		local pr = Kit.bevel(tray, Color3.fromRGB(60, 200, 110), true)
+		pr.Position = UDim2.fromOffset(x + 30, 100)
+		pr.Size = UDim2.fromOffset(78, 26)
+		pr.ZIndex = 3
+		local pt = Kit.text(pr, "R$ " .. robuxOf("hatchAll"), 13, Color3.new(1, 1, 1), 1.6)
+		pt.Size = UDim2.new(1, 0, 1, -2)
+		pt.ZIndex = 4
+		bl.Position = UDim2.fromOffset(8, -6)
+		b.Activated:Connect(function()
+			buyProduct("hatchAll")
+		end)
+	end
+	incBar.Size = UDim2.fromOffset(trayW, 132)
+end
+stateRemote.OnClientEvent:Connect(function()
+	task.defer(rebuildIncBar)
+end)
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		local now = workspace:GetServerTimeNow()
+		for _, tm in incTimers do
+			local left = tm.at - now
+			tm.label.Text = mmssShort(left)
+			tm.fill.Size = UDim2.fromScale(math.clamp(1 - left / math.max(1, tm.total), 0.02, 1), 1)
+		end
+		incBar.Visible = not anyPanelOpen()
+	end
+end)
+
+-- ===================================================================
+-- BONO DE AMIGOS: jugar con amigos da +10% de monedas cada uno (máx. +30%).
+-- El botón abre la invitación de Roblox.
+-- ===================================================================
+do
+	local SocialService = game:GetService("SocialService")
+	local holder = Instance.new("Frame")
+	holder.Name = "FriendBoost"
+	holder.BackgroundTransparency = 1
+	holder.AnchorPoint = Vector2.new(1, 0)
+	holder.Position = UDim2.new(1, -16, 0, 178)
+	holder.Size = UDim2.fromOffset(250, 52)
+	holder.Parent = gui
+	local b, lbl = Kit.button(holder, "Invita amigos: +10% c/u", Color3.fromRGB(60, 150, 240), 15)
+	b.Size = UDim2.fromScale(1, 1)
+	Kit.shine(b, 3)
+	local bu = Kit.burst(holder, "+30%", Color3.fromRGB(255, 80, 120), 46)
+	bu.Position = UDim2.fromOffset(216, -14)
+	Kit.sway(bu, 10, 0.6)
+	b.Activated:Connect(function()
+		local ok, can = pcall(function()
+			return SocialService:CanSendGameInviteAsync(player)
+		end)
+		if ok and can then
+			pcall(function()
+				SocialService:PromptGameInvite(player)
+			end)
+		else
+			toast("Ahora no se pueden enviar invitaciones", MUTED)
+		end
+	end)
+	local function refresh()
+		local n = (state and state.friends) or 0
+		if n > 0 then
+			lbl.Text = string.format("Amigos: +%d%% monedas", math.min(n, 3) * 10)
+			b.ImageColor3 = Color3.fromRGB(60, 190, 105)
+		else
+			lbl.Text = "Invita amigos: +10% c/u"
+			b.ImageColor3 = Color3.fromRGB(60, 150, 240)
+		end
+	end
+	stateRemote.OnClientEvent:Connect(function()
+		task.defer(refresh)
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			holder.Visible = not anyPanelOpen() and state ~= nil and (state.tut or 1) > #Eco.TUTORIAL
+		end
+	end)
+end
+
+-- ===================================================================
+-- RECORDATORIOS PARA VOLVER: premio de mañana y Fin de Semana Estelar
+-- ===================================================================
+do
+	local function chipFrame(name: string): (Frame, ImageButton, ImageLabel, TextLabel, TextLabel)
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.BackgroundTransparency = 1
+		f.Size = UDim2.fromOffset(260, 58)
+		f.Parent = gui
+		local b = Instance.new("ImageButton")
+		b.BackgroundTransparency = 1
+		b.Image = UiArt.card
+		b.ScaleType = Enum.ScaleType.Slice
+		b.SliceCenter = Rect.new(28, 28, 100, 100)
+		b.SliceScale = 0.45
+		b.Size = UDim2.fromScale(1, 1)
+		b:SetAttribute("Polished", true)
+		b.Parent = f
+		local ic = icon(b, UiArt.calendar, 44, 8, 7)
+		local t1 = Kit.text(b, "", 16, Color3.new(1, 1, 1), 2)
+		t1.Position = UDim2.fromOffset(60, 6)
+		t1.Size = UDim2.fromOffset(190, 22)
+		t1.TextXAlignment = Enum.TextXAlignment.Left
+		t1.TextScaled = true
+		local c1 = Instance.new("UITextSizeConstraint")
+		c1.MaxTextSize = 16
+		c1.Parent = t1
+		local t2 = Kit.text(b, "", 12, Color3.fromRGB(240, 236, 255), 1.4)
+		t2.Position = UDim2.fromOffset(60, 30)
+		t2.Size = UDim2.fromOffset(190, 20)
+		t2.TextXAlignment = Enum.TextXAlignment.Left
+		t2.TextScaled = true
+		local c2 = Instance.new("UITextSizeConstraint")
+		c2.MaxTextSize = 12
+		c2.Parent = t2
+		return f, b, ic, t1, t2
+	end
+	-- premio diario: si ya lo cobraste, qué te toca mañana; si no, aviso para cobrarlo
+	local dayF, dayB, dayIc, dayT1, dayT2 = chipFrame("TomorrowChip")
+	dayF.AnchorPoint = Vector2.new(0, 1)
+	dayF.Position = UDim2.new(0, 92, 1, -22)
+	dayB.Activated:Connect(function()
+		local ho = pg:FindFirstChild("HudOpen") :: BindableEvent?
+		if ho then ho:Fire("weekly") end
+	end)
+	-- fin de semana
+	local wkF, wkB, wkIc, wkT1, wkT2 = chipFrame("WeekendChip")
+	wkF.AnchorPoint = Vector2.new(0, 1)
+	wkF.Position = UDim2.new(0, 362, 1, -22)
+	wkIc.Image = UiArt.dice
+	local function prizeName(p: any): string
+		if not p then return "" end
+		if p.pet then
+			local e = Rarities.species(p.pet.sp) :: any
+			return if e then e.creature else "Mascota"
+		end
+		if p.egg then return "Huevo " .. Rarities.byId[p.egg].name end
+		if p.potion then return "Pociones" end
+		return "★ Monedas"
+	end
+	local function short(sec: number): string
+		sec = math.max(0, math.floor(sec))
+		local d = sec // 86400
+		local h = (sec % 86400) // 3600
+		local m = (sec % 3600) // 60
+		if d > 0 then return d .. " d " .. h .. " h" end
+		if h > 0 then return h .. " h " .. m .. " min" end
+		return m .. " min"
+	end
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			local playing = state ~= nil and (state.tut or 1) > #Eco.TUTORIAL and not anyPanelOpen()
+			dayF.Visible = playing and state.week ~= nil
+			wkF.Visible = playing
+			if not playing then continue end
+			local now = workspace:GetServerTimeNow()
+			local w = state.week
+			if w then
+				if w.claimed then
+					local nextDay = (w.day % 7) + 1
+					dayB.ImageColor3 = Color3.fromRGB(70, 56, 130)
+					dayT1.Text = "Mañana: día " .. nextDay
+					dayT2.Text = prizeName(Eco.WEEKLY[nextDay]) .. " · en " .. short(86400 - (os.time() % 86400))
+				else
+					dayB.ImageColor3 = Color3.fromRGB(230, 90, 70)
+					dayT1.Text = "¡Tu premio diario!"
+					dayT2.Text = "Día " .. tostring(w.day) .. ": " .. prizeName(Eco.WEEKLY[w.day])
+				end
+			end
+			if Eco.weekendActive(now) then
+				wkB.ImageColor3 = Color3.fromRGB(60, 180, 100)
+				wkT1.Text = "Fin de Semana Estelar"
+				wkT2.Text = "Suerte x" .. Eco.WEEKEND_LUCK .. " para todos · " .. short(Eco.weekendEnds(now) - now)
+			else
+				wkB.ImageColor3 = Color3.fromRGB(56, 46, 100)
+				wkT1.Text = "Fin de Semana Estelar"
+				wkT2.Text = "Suerte x" .. Eco.WEEKEND_LUCK .. " en " .. short(Eco.weekendStarts(now) - now)
+			end
+		end
+	end)
+end

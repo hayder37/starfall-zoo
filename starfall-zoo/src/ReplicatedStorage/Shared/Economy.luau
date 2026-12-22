@@ -213,6 +213,7 @@ Economy.SPIN_PRIZES = {
 }
 
 -- Oleadas: cada 5 minutos un resumen
+Economy.WAVES_ENABLED = false -- las oleadas se quitaron del juego
 Economy.WAVE_SECONDS = 300
 
 -- Metas por especies distintas descubiertas
@@ -226,6 +227,7 @@ Economy.MILESTONES = {
 }
 
 -- Meteorito gigante (evento de servidor), en segundos
+Economy.GIANT_ENABLED = false -- el meteorito gigante se quitó del juego
 Economy.GIANT_EVERY = 600
 Economy.GIANT_FIRST = 150
 Economy.GIANT_WARNING = 60
@@ -268,7 +270,6 @@ Economy.ACHIEVEMENTS = {
 	{ id = "sp15", icon = "📖", name = "Naturalista lunar", desc = "Descubre 15 especies", stat = "species", goal = 15, egg = "Legendary" },
 	{ id = "fuse1", icon = "✨", name = "Primera fusión", desc = "Fusiona 3 mascotas iguales", stat = "fused", goal = 1, coins = 2000 },
 	{ id = "fuse10", icon = "✨", name = "Alquimista", desc = "Haz 10 fusiones", stat = "fused", goal = 10, egg = "Mythic" },
-	{ id = "boss3", icon = "💥", name = "Equipo de rescate", desc = "Ayuda con 3 meteoritos gigantes", stat = "bosses", goal = 3, potion = { money = 1 } },
 	{ id = "reb1", icon = "🌟", name = "Renacido", desc = "Renace 1 vez", stat = "rebirths", goal = 1, egg = "Mythic" },
 	{ id = "like5", icon = "❤", name = "Corral famoso", desc = "Recibe 5 me gusta", stat = "likes", goal = 5, coins = 5000 },
 	{ id = "trade1", icon = "🤝", name = "Buen negocio", desc = "Haz un intercambio", stat = "trades", goal = 1, potion = { luck = 1 } },
@@ -337,10 +338,11 @@ Economy.PRODUCTS = {
 	nova1 = { productId = 0, robux = 99, name = "Huevo Supernova", nova = 1, random = true },
 	nova3 = { productId = 0, robux = 269, name = "3 Huevos Supernova", nova = 3, random = true },
 	hatch = { productId = 0, robux = 19, name = "Nacer ya", desc = "Un huevo de tu incubadora nace al instante" },
+	hatchAll = { productId = 0, robux = 49, name = "Nacer todos ya", desc = "Todos los huevos de tus incubadoras nacen al instante" },
 	season = { productId = 0, robux = 399, name = "Pase Estelar Premium", desc = "Desbloquea los premios dorados de esta temporada" },
 	seasonLvl = { productId = 0, robux = 49, name = "+1 nivel del Pase", desc = "Sube un nivel del Pase Estelar" },
 }
-Economy.PRODUCT_ORDER = { "starter", "coins_s", "coins_m", "coins_l", "potions", "spins", "nova1", "nova3", "hatch", "season", "seasonLvl" }
+Economy.PRODUCT_ORDER = { "starter", "coins_s", "coins_m", "coins_l", "potions", "spins", "nova1", "nova3", "hatch", "hatchAll", "season", "seasonLvl" }
 
 -- monedas de un paquete: lo que produces en X minutos (con un mínimo), así siempre vale la pena
 function Economy.coinPack(key: string, cps: number): number
@@ -408,6 +410,20 @@ for l = 1, 30 do
 		prem = { coins = 900 * l, cpsSec = 120 + l * 10, icon = "💰" }
 	end
 	Economy.SEASON_REWARDS[l] = { free = free, prem = prem }
+end
+
+-- ===== Fin de Semana Estelar: de viernes 20:00 a lunes 00:00 (UTC) todos tienen suerte x2 =====
+Economy.WEEKEND_LUCK = 2
+function Economy.weekendEnds(t: number): number
+	local w = (t - 345600) // 604800
+	return (w + 1) * 604800 + 345600
+end
+function Economy.weekendStarts(t: number): number
+	local e = Economy.weekendEnds(t)
+	return e - 52 * 3600
+end
+function Economy.weekendActive(t: number): boolean
+	return t >= Economy.weekendStarts(t) and t < Economy.weekendEnds(t)
 end
 
 return Economy
